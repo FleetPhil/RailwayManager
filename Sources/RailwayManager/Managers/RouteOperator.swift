@@ -54,6 +54,10 @@ actor RouteOperator {
     // The path items the front has moved on to that the rear has not yet cleared, oldest first:
     // the rear of the train is on the first
     private var rearItems: [PathItem] = []
+    // A sensor can pulse more than once as a train passes it, so each step of a stop is taken only once
+    // for the front item: arriving in the block to stop in, and then stopping at its stop sensor
+    private var hasBegunStopArrival = false
+    private var hasBegunStop = false
 
     var rd: String {
         "R\(train.id)"
@@ -112,6 +116,8 @@ actor RouteOperator {
         frontItem = nil
         frontItemEndBlock = nil
         rearItems = []
+        hasBegunStopArrival = false
+        hasBegunStop = false
 
         try await LayoutEventHub.shared.publish(.didOccupyBlock(startBlock, train))
 
@@ -349,6 +355,7 @@ actor RouteOperator {
         
         // Check for the last block of the route
         if routeState == .ending {
+            guard beginStop(at: sensor) else { return }
             try await endRoute(atSensor: sensor)
             return
         }
@@ -356,6 +363,7 @@ actor RouteOperator {
         // Check if we should stop at this sensor for a timer
         if case .stoppingForTimer(let stopSensor, let timer) = try await trainController.trainState(train),
                   sensor == stopSensor || isLongTrainStop {
+            guard beginStop(at: sensor) else { return }
             try await stopAfterDelay(for: stopSensor)
             try await setTrainState(.stoppedAtSensor(sensor))
             
@@ -368,6 +376,17 @@ actor RouteOperator {
         }
     }
     
+    // Claim the stop for the front item: false if it is already under way (a repeated sensor pulse).
+    // Must be called with no await between it and the check that decided to stop
+    private func beginStop(at sensor: Sensor) -> Bool {
+        guard !hasBegunStop else {
+            log.verbose("\(rd): Already stopping, ignoring sensor \(sensor)")
+            return false
+        }
+        hasBegunStop = true
+        return true
+    }
+
     // Cleanup at end of route after last sensor has been set
     private func endRoute(atSensor: Sensor) async throws {
         // TODO: add stopping event after timer instead of sleep
@@ -493,6 +512,16 @@ actor RouteOperator {
             return
         }
         
+        // We are stopping in toBlock if this is the end of the segment and a wait time has been defined
+        let stopWaitTime = frontItem.toBlock == frontItemEndBlock ? currentSegment.waitTime : nil
+        if stopWaitTime != nil {
+            guard !hasBegunStopArrival else {
+                log.verbose("\(rd): Already arrived in block \(frontItem.toBlock), ignoring repeated sensor")
+                return
+            }
+            hasBegunStopArrival = true      // Set before any await, as a repeat can arrive during one
+        }
+
         // Set the state on the vacating block and the occupied block
         try await stateService.setStateForBlock(frontItem.fromBlock, newState: .vacating(train, frontItem.fromDirection))
         try await stateService.setStateForBlock(frontItem.toBlock, newState: .occupied(train, frontItem.toDirection))
@@ -503,9 +532,8 @@ actor RouteOperator {
             try await trainController.crossOrientationChange(train)
         }
         
-        // Check if we are stopping in this block, if not just carry on
-        // We are stopping if this is the end of the segment and a wait time has been defined
-        guard frontItem.toBlock == frontItemEndBlock, let waitTime = currentSegment.waitTime else {
+        // If not stopping in this block just carry on
+        guard let waitTime = stopWaitTime else {
             try await processNextFrontPathItem()
             return
         }
@@ -555,6 +583,8 @@ actor RouteOperator {
         }
         frontItem = nextItem
         rearItems.append(nextItem)
+        hasBegunStopArrival = false
+        hasBegunStop = false
         
         // Check for change in direction: a new segment starting in the opposite direction to the
         // train's travel direction in its current block reverses the train, which reverses its
