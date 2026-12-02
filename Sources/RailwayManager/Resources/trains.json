@@ -40,9 +40,7 @@
             "normal": { "power": 45, "speed": 20 },
             "fast":   { "power": 60, "speed": 40 }
         },
-        "startFunctions": [
-            { "function": 1,  "delay": 5,  "description": "Light on",      "enabled": true },
-        ]
-
+        "startFunctions": [{ "function": 1, "delay": 5, "description": "Light on", "latching": "on" }],
+        "stopFunctions":  [{ "function": 1, "delay": 0, "description": "Light off", "latching": "off" }]
     }
 ]

@@ -31,12 +31,22 @@ struct TrainSpeeds: Codable, Equatable, Sendable {
     }
 }
 
-// A DCC function turned on at the start of a route (e.g. a sound), then off after the delay.
-// In JSON, description and enabled are optional: {"function": 5, "delay": 2, "description": "Whistle"}
+// How a start or stop function is switched. In JSON, "latching" is optional ("on" or "off"):
+// absent: momentary, the function is sent on, then off after the delay (e.g. a sound)
+// "on":   the function is sent on, then the delay is waited, and it is left on (e.g. the light, F0)
+// "off":  the function is sent off, then the delay is waited (e.g. to switch the light off at the end)
+enum FunctionLatching: String, Codable, Equatable, Sendable {
+    case on
+    case off
+}
+
+// A DCC function run at the start of a route (e.g. a sound), see FunctionLatching.
+// In JSON, description, latching and enabled are optional: {"function": 5, "delay": 2, "description": "Whistle"}
 struct TrainStartFunction: Codable, Equatable, Sendable {
     var function: Int
     var delay: TimeInterval             // Seconds before the next function
     var description: String? = nil
+    var latching: FunctionLatching? = nil   // nil: momentary
     var enabled: Bool = true            // A disabled function is kept in the file but not run
 }
 
@@ -46,6 +56,28 @@ extension TrainStartFunction {
         function = try container.decode(Int.self, forKey: .function)
         delay = try container.decode(TimeInterval.self, forKey: .delay)
         description = try container.decodeIfPresent(String.self, forKey: .description)
+        latching = try container.decodeIfPresent(FunctionLatching.self, forKey: .latching)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
+}
+
+// A DCC function run at the end of a route (e.g. a sound), see FunctionLatching.
+// In JSON, description, latching and enabled are optional: {"function": 3, "delay": 2, "description": "Horn single"}
+struct TrainStopFunction: Codable, Equatable, Sendable {
+    var function: Int
+    var delay: TimeInterval             // Seconds before the next function
+    var description: String? = nil
+    var latching: FunctionLatching? = nil   // nil: momentary
+    var enabled: Bool = true            // A disabled function is kept in the file but not run
+}
+
+extension TrainStopFunction {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        function = try container.decode(Int.self, forKey: .function)
+        delay = try container.decode(TimeInterval.self, forKey: .delay)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        latching = try container.decodeIfPresent(FunctionLatching.self, forKey: .latching)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 }
@@ -59,9 +91,10 @@ struct TrainParams: Codable, Identifiable, Equatable, Sendable {
     var speeds: TrainSpeeds
     
     var startFunctions: [TrainStartFunction] = []       // Run in order at the start of a route (e.g. sounds)
+    var stopFunctions: [TrainStopFunction] = []         // Run in order at the end of a route (e.g. sounds)
 }
 
-// startFunctions is optional in JSON
+// startFunctions and stopFunctions are optional in JSON
 extension TrainParams {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,6 +104,7 @@ extension TrainParams {
         length = try container.decode(Int.self, forKey: .length)
         speeds = try container.decode(TrainSpeeds.self, forKey: .speeds)
         startFunctions = try container.decodeIfPresent([TrainStartFunction].self, forKey: .startFunctions) ?? []
+        stopFunctions = try container.decodeIfPresent([TrainStopFunction].self, forKey: .stopFunctions) ?? []
     }
 }
 
@@ -155,6 +189,9 @@ extension TrainRoster {
             }
             guard train.startFunctions.allSatisfy({ $0.delay >= 0 }) else {
                 throw TrainError.trainRosterError("\(name): start function delays must not be negative")
+            }
+            guard train.stopFunctions.allSatisfy({ $0.delay >= 0 }) else {
+                throw TrainError.trainRosterError("\(name): stop function delays must not be negative")
             }
         }
     }

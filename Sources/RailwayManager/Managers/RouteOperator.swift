@@ -54,7 +54,7 @@ actor RouteOperator {
     // The path items the front has moved on to that the rear has not yet cleared, oldest first:
     // the rear of the train is on the first
     private var rearItems: [PathItem] = []
-    
+
     var rd: String {
         "R\(train.id)"
     }
@@ -201,6 +201,22 @@ actor RouteOperator {
         try await trainController.setTrainState(train, state: state)
     }
     
+    // Switch a start or stop function, then wait for its delay before the next one
+    private func runFunction(_ function: Int, delay: TimeInterval, latching: FunctionLatching?) async throws {
+        switch latching {
+        case .on:
+            try await trainController.setTrainFunction(train: train, function: function, on: true)
+            try await Task.sleep(for: .seconds(delay))
+        case .off:
+            try await trainController.setTrainFunction(train: train, function: function, on: false)
+            try await Task.sleep(for: .seconds(delay))
+        case nil:
+            try await trainController.setTrainFunction(train: train, function: function, on: true)
+            try await Task.sleep(for: .seconds(delay))
+            try await trainController.setTrainFunction(train: train, function: function, on: false)
+        }
+    }
+    
     // MARK: - Route start sequence
     
     // In-progress start sequence - runs in its own task so its delays do not block event processing
@@ -214,9 +230,7 @@ actor RouteOperator {
         do {
             for startFunction in train.startFunctions {
                 log.verbose("\(rd): Start function \(startFunction.function) for train \(train.id)")
-                try await trainController.setTrainFunction(train: train, function: startFunction.function, on: true)
-                try await Task.sleep(for: .seconds(startFunction.delay))
-                try await trainController.setTrainFunction(train: train, function: startFunction.function, on: false)
+                try await runFunction(startFunction.function, delay: startFunction.delay, latching: startFunction.latching)
             }
             
             // Start sequence complete: sensor events are processed from here on
@@ -250,10 +264,9 @@ actor RouteOperator {
         
         routeState = .starting
         
-        // Set the direction and turn on the light (F0)
+        // Set the direction and stop the train
         try await trainController.setTrainDirection(train, direction: route.initialDirection)
         try await trainController.setSpeedforTrain(train, speed: .stop)
-        try await trainController.setTrainFunction(train: train, function: 0, on: true)
         
         // Run the start sequence in its own task so that the delays between
         // start functions do not block event processing for other trains
@@ -376,8 +389,12 @@ actor RouteOperator {
             try await Task.sleep(for: .seconds(waitTime.timeInterval))
         }
         
-        // Turn off light
-        try await trainController.setTrainFunction(train: train, function: 0, on: false)
+        // Run the train's stop functions (e.g. sounds, light off) in order, waiting for each function's delay
+        for stopFunction in train.stopFunctions {
+            log.verbose("\(rd): Stop function \(stopFunction.function) for train \(train.id)")
+            try await runFunction(stopFunction.function, delay: stopFunction.delay, latching: stopFunction.latching)
+        }
+        
         try await Task.sleep(for: .milliseconds(100))
         
         // End the DCC session
