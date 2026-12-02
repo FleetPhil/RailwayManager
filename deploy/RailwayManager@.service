@@ -1,0 +1,21 @@
+# RailwayManager on trainpi, with CBUS and MQTT and no routine (routes are requested over MQTT).
+# The instance name is the layout name: systemctl start RailwayManager@window
+# Install: copy to /etc/systemd/system/ and run systemctl daemon-reload
+
+[Unit]
+Description=RailwayManager (layout %i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=train
+WorkingDirectory=/home/train/RailwayManager
+# flock stops a second layout being started while one is running, as both would drive the CBUS controller.
+# stdbuf makes log lines reach the journal as they are written.
+ExecStart=/usr/bin/flock --nonblock --no-fork /run/lock/RailwayManager.lock /usr/bin/stdbuf -oL -eL /home/train/RailwayManager/.build/debug/RailwayManager -layout %i
+# Deliberately not restarted automatically, as the app drives the layout
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
