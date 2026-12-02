@@ -34,10 +34,10 @@ class Window: Layout, @unchecked Sendable {
 
         // Sensor location start/end relative to the forward direction
         sensors = [
-            Sensor(id: 1, address: 1, location: .single(block("A"))),
-            Sensor(id: 2, address: 2, location: .single(block("B"))),
+            Sensor(id: 1, address: 202, location: .single(block("A"))),
+            Sensor(id: 2, address: 201, location: .single(block("B"))),
         ]
-        initialTrainBlocks = [1: block("A")]
+        initialTrainBlocks = [3: block("A")]
 
         buildLayout()
     }

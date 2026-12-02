@@ -32,13 +32,17 @@
     },
     {
         "id": 3,
-        "name": "Train 3",
-        "address": 23,
-        "length": 26,
+        "name": "Tram",
+        "address": 4,
+        "length": 10,
         "speeds": {
-            "slow":   { "power": 25, "speed": 12 },
-            "normal": { "power": 40, "speed": 20 },
+            "slow":   { "power": 30, "speed": 12 },
+            "normal": { "power": 45, "speed": 20 },
             "fast":   { "power": 60, "speed": 40 }
-        }
+        },
+        "startFunctions": [
+            { "function": 1,  "delay": 5,  "description": "Light on",      "enabled": true },
+        ]
+
     }
 ]

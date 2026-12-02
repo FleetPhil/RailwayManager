@@ -33,7 +33,7 @@ extension RailwayManager {
         case is Window:
             guard let windowRoute = try? windowRoute(layout: layout) else { return [:] }
             return [
-                "window": Routine(name: "window", routes: [windowRoute], repeatCount: 1, interval: 30),
+                "window": Routine(name: "window", routes: [windowRoute], repeatCount: 5, interval: 30),
             ]
 
             
