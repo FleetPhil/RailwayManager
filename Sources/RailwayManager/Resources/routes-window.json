@@ -1,0 +1,14 @@
+{
+    "routes": [
+        {
+            "id": 1,
+            "segments": [
+                { "toBlock": "B", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "A", "direction": "reverse", "waitTime": "station" }
+            ]
+        }
+    ],
+    "routines": [
+        { "name": "window", "routes": [1], "repeat": 5, "interval": 30 }
+    ]
+}

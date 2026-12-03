@@ -81,6 +81,10 @@ struct RailwayManager: ParsableCommand {
             help: "Trains JSON file (default \(TrainRoster.defaultFileURL.path) if it exists, otherwise the built-in trains)")
     var trainsPath: String?
     
+    @Option(name: .customLong("routes", withSingleDash: true),
+            help: "Routes and routines JSON file (default ~/.railwaymanager/routes-<layout>.json if it exists, otherwise the layout's built-in file)")
+    var routesPath: String?
+    
     @Option(name: .customLong("routine", withSingleDash: true),
             help: "Routine to run at startup as <name>:<trainID>; repeatable, one routine per train")
     var routineArgs: [String] = []
@@ -106,10 +110,11 @@ struct RailwayManager: ParsableCommand {
     }
     
     private func runLayout() async {
-        var layoutManager: LayoutManager {
+        var setup: (LayoutManager, RoutineBook) {
             get async {
                 do {
                     let layout = layoutName.makeLayout()
+                    let routineBook = try RoutineBook.load(path: routesPath, layoutName: layoutName.rawValue, layout: layout)
                     let trains = try TrainRoster.load(path: trainsPath)
                     
                     // Start MQTT
@@ -127,7 +132,7 @@ struct RailwayManager: ParsableCommand {
                         try CBUSManager.shared.setup()
                     }
                     
-                    return try await RailwayManager.createLayoutManager(layout: layout, trains: trains)
+                    return (try await RailwayManager.createLayoutManager(layout: layout, trains: trains), routineBook)
 
                 } catch {
                     fatalError("*** Failed to initialise layout: \(error)")
@@ -136,12 +141,13 @@ struct RailwayManager: ParsableCommand {
         }
         
         // Create and run the manager
-        await Self.runManager(layoutManager: layoutManager, routineArgs: routineArgs, testRoutines: testRoutines)
+        let (layoutManager, routineBook) = await setup
+        await Self.runManager(layoutManager: layoutManager, routineBook: routineBook, routineArgs: routineArgs, testRoutines: testRoutines)
     }
 
     // Parse -routine <name>:<trainID> arguments; each train may have only one routine
-    static func parseRoutines(_ args: [String], layoutManager: LayoutManager) throws -> [(Routine, Train)] {
-        let available = routines(for: layoutManager.layout)
+    static func parseRoutines(_ args: [String], routineBook: RoutineBook, layoutManager: LayoutManager) throws -> [(Routine, Train)] {
+        let available = routineBook.routines
         var result: [(Routine, Train)] = []
         var usedTrains = Set<Int>()
         for arg in args {
@@ -172,7 +178,7 @@ struct RailwayManager: ParsableCommand {
     }
     
     // Main run function
-    static func runManager(layoutManager: LayoutManager, routineArgs: [String] = [], testRoutines: [String] = []) async {
+    static func runManager(layoutManager: LayoutManager, routineBook: RoutineBook, routineArgs: [String] = [], testRoutines: [String] = []) async {
         log.info("Starting manager...")
         
 #if os(OSX)
@@ -183,7 +189,7 @@ struct RailwayManager: ParsableCommand {
         
         do {
             // Start the routines given on the command line
-            let routines = try parseRoutines(routineArgs, layoutManager: layoutManager)
+            let routines = try parseRoutines(routineArgs, routineBook: routineBook, layoutManager: layoutManager)
             for (routine, train) in routines {
                 Task {
                     do {

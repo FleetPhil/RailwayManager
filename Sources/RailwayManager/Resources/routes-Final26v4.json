@@ -1,0 +1,14 @@
+{
+    "routes": [
+        {
+            "id": 4,
+            "segments": [
+                { "toBlock": "A", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
+            ]
+        }
+    ],
+    "routines": [
+        { "name": "r4", "routes": [4], "repeat": 1, "interval": 30 }
+    ]
+}

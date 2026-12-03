@@ -28,6 +28,7 @@ enum TrainError: Error, Equatable {
     case unexpectedSensorEvent(String)
     case layoutError(String)
     case trainRosterError(String)
+    case routineFileError(String)
     
     var isFatal: Bool {
         switch self {
@@ -51,6 +52,7 @@ enum TrainError: Error, Equatable {
         case .unexpectedSensorEvent:        false
         case .layoutError:                  false
         case .trainRosterError:             true
+        case .routineFileError:             true
         }
     }
 }
@@ -79,6 +81,7 @@ extension TrainError: CustomStringConvertible {
         case .unexpectedSensorEvent(let message):       "Unexpected sensor event: \(message)"
         case .layoutError(let message):                 "Layout error: \(message)"
         case .trainRosterError(let message):            "Train roster error: \(message)"
+        case .routineFileError(let message):            "Routes file error: \(message)"
         }
     }
 }
