@@ -679,10 +679,12 @@ actor RouteOperator {
     private func pathItem(from fromBlock: Block, direction: BlockDirection, segmentIndex: Int) async throws -> (item: PathItem, endBlock: Block) {
         let snapshot = await stateService.snapshot()
         let toBlock = route.segments[segmentIndex].toBlock
-        let isBlocked = { (blockRoute: Layout.BlockRoute) in snapshot.isBlocked(blockRoute, for: self.train) }
+        let isBlocked = { (blockRoute: Layout.BlockRoute) in
+            blockRoute.needsUnusablePoint || snapshot.isBlocked(blockRoute, for: self.train)
+        }
 
-        // path() throws if there is no route, so the path has at least one item
-        let shortestPath = try layout.path(fromBlock: fromBlock, toBlock: toBlock, direction: direction)
+        // usablePath() throws if there is no route, so the path has at least one item
+        let shortestPath = try layout.usablePath(fromBlock: fromBlock, toBlock: toBlock, direction: direction)
         if let clearPath = try? layout.path(fromBlock: fromBlock, toBlock: toBlock, direction: direction, isBlocked: isBlocked) {
             if clearPath != shortestPath {
                 log.info("\(rd): Avoiding other trains: path to \(toBlock) is \(clearPath.pathItems) instead of \(shortestPath.pathItems)")
@@ -695,7 +697,8 @@ actor RouteOperator {
             // The next segment must be able to start from the alternative, without coming back through the
             // block being left or the block it stands in for (the train would go round to where it started)
             if segmentIndex + 1 < route.segments.count {
-                guard let continuation = try? route.segments[segmentIndex + 1].nominalPath(from: alternative, in: layout) else { continue }
+                let nextSegment = route.segments[segmentIndex + 1]
+                guard let continuation = try? layout.usablePath(fromBlock: alternative, toBlock: nextSegment.toBlock, direction: nextSegment.direction) else { continue }
                 if continuation.pathItems.dropLast().contains(where: { $0.toBlock == fromBlock || $0.toBlock == toBlock }) {
                     log.verbose("\(rd): Not using \(alternative) for \(toBlock): next segment goes back through \(fromBlock) or \(toBlock)")
                     continue

@@ -119,6 +119,12 @@ final class Point: @unchecked Sendable, CustomStringConvertible {
         group.allSatisfy { id < $0.id }
     }
 
+    // False if the point is to be switched over DCC but has no usable address, so no route may use it.
+    // With -noDCC no DCC commands are sent (points or trains), so every point can be used
+    var canBeUsed: Bool {
+        GlobalOptions.noDCC || DCCHardwarePoint.isUsableAddress(address)
+    }
+
     func setDirection(_ direction: PointDirection) async throws {
         try await hardware.setPoint(id, direction: direction)
     }

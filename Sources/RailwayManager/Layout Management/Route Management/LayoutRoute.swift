@@ -18,6 +18,12 @@ extension Layout {
         try path(fromBlock: fromBlock, toBlock: toBlock, direction: direction, isBlocked: { _ in false })
     }
 
+    // The shortest path using no point that can't be used (see Point.canBeUsed)
+    func usablePath(fromBlock: Block, toBlock: Block, direction: BlockDirection) throws -> Path {
+        try path(fromBlock: fromBlock, toBlock: toBlock, direction: direction,
+                 isBlocked: { $0.needsUnusablePoint })
+    }
+
     // As path(fromBlock:toBlock:direction:), not using any block route for which isBlocked returns true.
     // Breadth-first search over (block, travel direction) vertices, with the block routes as edges
     // (direct connections, single points or groups of points; an edge changes direction only across

@@ -32,6 +32,10 @@ class Layout: @unchecked Sendable  {
         var toDirection: BlockDirection         // Travel direction on entering toBlock (differs only across a loop closure)
         var pointSettings: [PointSetting]
 
+        var needsUnusablePoint: Bool {
+            pointSettings.contains(where: { $0.point.canBeUsed == false })
+        }
+
         var description: String {
             let flip = toDirection == direction ? "" : " -> \(toDirection)"
             return "\(fromBlock)-\(toBlock) \(direction)\(flip): \(pointSettings.map({ $0 }))"

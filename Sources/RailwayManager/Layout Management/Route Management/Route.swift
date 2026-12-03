@@ -46,13 +46,17 @@ extension Route {
     }
     
     // Check the route can be run on the layout from startBlock: there is a path for each segment
-    // (ignoring other trains). Throws if not.
+    // (ignoring other trains), and it needs no point that can't be used. Throws if not.
     func validate(from startBlock: Block, in layout: Layout) throws {
         guard segments.isEmpty == false else {
             throw TrainError.invalidRoute("Route \(id) invalid: no segments")
         }
         for (fromBlock, segment) in zip(segmentStartBlocks(from: startBlock), segments) {
-            _ = try segment.nominalPath(from: fromBlock, in: layout)
+            let pathItems = try segment.nominalPath(from: fromBlock, in: layout).pathItems
+            let unusable = Set(pathItems.flatMap(\.pointSettings).map(\.point).filter({ $0.canBeUsed == false }))
+            guard unusable.isEmpty else {
+                throw TrainError.invalidRoute("Route \(id) invalid: \(fromBlock) to \(segment.toBlock) needs points \(unusable.map(\.id).sorted()) with no usable DCC address (they can only be used with -noDCC, which sends no DCC commands)")
+            }
         }
     }
     

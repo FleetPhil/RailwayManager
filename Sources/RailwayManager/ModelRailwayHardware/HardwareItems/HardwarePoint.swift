@@ -43,6 +43,11 @@ public final class DCCHardwarePoint: HardwarePoint, Sendable, CustomStringConver
     // Default position
     public let defaultPosition: PointDirection?
         
+    // Whether a command can be sent to the address: it must be in the accessory address range (0 is not wired)
+    static func isUsableAddress(_ address: Int) -> Bool {
+        (1...0x3FF).contains(address)
+    }
+        
     init(id: Int,
          defaultPosition: PointDirection? = nil,
          address: Int,
@@ -58,6 +63,12 @@ public final class DCCHardwarePoint: HardwarePoint, Sendable, CustomStringConver
         
         // Ignore if no DCC is set
         if GlobalOptions.noDCC { return }
+        
+        // Address 0 is a point that is not wired yet; nothing outside the accessory address range can be sent
+        guard Self.isUsableAddress(address) else {
+            log.warning("Point \(self.id): no command sent, DCC address \(address) is not usable")
+            return
+        }
         
         let setDirection = isReversed ? direction.oppositeDirection : direction
         
