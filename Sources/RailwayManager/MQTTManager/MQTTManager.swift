@@ -387,6 +387,17 @@ extension MQTTManager {
             var direction: BlockDirection
             var waitTime: WaitTime?         // No stop at segment end if nil
             var stopAt: StopPosition?       // Stop at the end of the block if nil
+
+            // The segment on the layout; throws if the block is not in it
+            func segment(in layout: Layout, routeID: Int) throws -> Segment {
+                guard layout.hasBlock(toBlock) else {
+                    throw TrainError.invalidPath("Unknown block \(toBlock) in route \(routeID)")
+                }
+                return Segment(toBlock: layout.block(toBlock),
+                               direction: direction,
+                               waitTime: waitTime,
+                               stopAt: stopAt ?? .end)
+            }
         }
         
         // MARK: Commands for the railway manager

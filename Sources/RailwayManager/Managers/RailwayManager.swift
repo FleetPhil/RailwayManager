@@ -312,16 +312,7 @@ struct RailwayManager: ParsableCommand {
             throw TrainError.applicationError("Unknown train \(routeParams.trainID) for route \(routeParams.routeID)")
         }
         
-        var segments: [Segment] = []
-        for segmentParams in routeParams.segments {
-            guard layout.hasBlock(segmentParams.toBlock) else {
-                throw TrainError.invalidPath("Unknown block \(segmentParams.toBlock) in route \(routeParams.routeID)")
-            }
-            segments.append(Segment(toBlock: layout.block(segmentParams.toBlock),
-                                    direction: segmentParams.direction,
-                                    waitTime: segmentParams.waitTime,
-                                    stopAt: segmentParams.stopAt ?? .end))
-        }
+        let segments = try routeParams.segments.map { try $0.segment(in: layout, routeID: routeParams.routeID) }
         
         let route = Route(id: routeParams.routeID, segments: segments, initialDCCDirection: routeParams.initialDCCDirection)
         
