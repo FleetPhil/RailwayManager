@@ -19,7 +19,8 @@ actor TrainSimulator {
         var pulse: TimeInterval = 1         // How long a sensor stays set
     }
 
-    // The next sensor event of the train, in the order a block is passed through
+    // The next sensor event of the train, in the order a block is passed through. In a block with only a
+    // .single sensor the front passes it just once, on entry, so there are no events at the block end
     private enum Step: CustomStringConvertible {
         case rearAtStart            // Rear sets the start sensor of the block the front is in: previous block is clear
         case frontAtEnd             // Front sets the end sensor of its block
@@ -108,7 +109,7 @@ actor TrainSimulator {
         }
         guard let frontBlock, let direction = snapshot.travelDirection(in: frontBlock) else { return }
 
-        let step = nextStep()
+        let step = nextStep(in: frontBlock, direction: direction)
         guard ContinuousClock.now - lastEventTime >= .seconds(delay(for: step)) else { return }
 
         switch step {
@@ -126,7 +127,7 @@ actor TrainSimulator {
 
         case .frontAtNextStart:
             // The train only moves on once the next block is reserved for it
-            guard let (nextBlock, nextDirection) = reservedBlock(snapshot) else { return }
+            guard let (nextBlock, nextDirection) = reservedBlock(snapshot) ?? heldNextBlock(snapshot, from: frontBlock) else { return }
             try await emit(step, .front, block: nextBlock, atBlockStart: true, direction: nextDirection)
             resetProgress()
             self.frontBlock = nextBlock
@@ -135,8 +136,10 @@ actor TrainSimulator {
         lastEventTime = .now
     }
 
-    private func nextStep() -> Step {
+    private func nextStep(in block: Block, direction: BlockDirection) -> Step {
         if isRearAtStartDue { return .rearAtStart }
+        let startSensor = layoutManager.layout.sensorForBlock(block, atBlockStart: true, inDirection: direction)
+        if startSensor?.location.isSingle == true { return .frontAtNextStart }
         if !isFrontAtEndDone { return .frontAtEnd }
         if !isRearAtEndDone { return .rearAtEnd }
         return .frontAtNextStart
@@ -181,6 +184,14 @@ actor TrainSimulator {
             }
         }
         return nil
+    }
+
+    // A train reversing into a block it still holds has no block reserved for it: the front moves into
+    // the block the running path item leads to
+    private func heldNextBlock(_ snapshot: LayoutTrackSnapshot, from block: Block) -> (Block, BlockDirection)? {
+        guard case .running(let item) = snapshot.trainState(train), item.fromBlock == block,
+              snapshot.blockState(item.toBlock)?.train == train else { return nil }
+        return (item.toBlock, item.toDirection)
     }
 
     // Set the sensor at the start or end of the block, in the train's direction, for the front or rear of the train
