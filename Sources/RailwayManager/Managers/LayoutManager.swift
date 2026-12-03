@@ -215,6 +215,11 @@ actor LayoutManager {
             routeOperators[train] = routeOperator
         }
         
+        // The error state can't be left, so a route would not be run properly
+        guard layoutState != .error else {
+            throw TrainError.invalidRoute("Route \(route.id): the layout is in the error state; restart RailwayManager")
+        }
+        
         log.info("Route \(route.id) running with train \(train.name)")
 
         // OK all looking good
@@ -420,13 +425,20 @@ actor LayoutManager {
     
     // A sensor has been set: pass it to the route operator of the train in the sensor's block
     private func sensorSet(_ sensorAddress: Int, orientation: SensorEventOrientation) async throws {
+        // Nothing is running while dormant, so a report means nothing: at startup sensors report their state,
+        // possibly before the trains are placed (e.g. a train standing on one), and trains may be moved by hand
+        if layoutState == .dormant {
+            log.info("Sensor \(sensorAddress) \(orientation) set while dormant: ignored")
+            return
+        }
+        
         guard let sensor = layout.sensor(sensorAddress) else { throw TrainError.invalidSensor(sensorAddress) }
         
         // Find the train in the sensor block
         guard let train = try await trackStateService.trainForBlock(sensor.location.block) else {
             // An unexpected sensor while the layout is live means the track state can't be trusted:
             // go to the error state, which stops all trains
-            if layoutState != .dormant && layoutState != .error {
+            if layoutState != .error {
                 log.error("Sensor \(sensor) set but no train in block \(sensor.location.block): layout error, stopping all trains")
                 try await setState(.error)
                 return
