@@ -33,16 +33,12 @@ enum LogLevel: String, CaseIterable, ExpressibleByArgument {
 // Track layouts selectable from the command line
 enum LayoutName: String, CaseIterable, ExpressibleByArgument {
     case testLoop2 = "TestLoop2"
-    case final = "Final26"
-    case finalv2 = "Final26v2"
     case finalv4 = "Final26v4"
     case window = "window"
     
     func makeLayout() -> Layout {
         switch self {
         case .testLoop2:    TestLoop2()
-        case .final:        Final26()
-        case .finalv2:      Final26v2()
         case .finalv4:      Final26v4()
         case .window:       Window()
         }
@@ -79,7 +75,7 @@ struct RailwayManager: ParsableCommand {
     
     @Option(name: .customLong("layout", withSingleDash: true),
             help: "Track layout to run (\(LayoutName.allCases.map(\.rawValue).joined(separator: ", ")))")
-    var layoutName: LayoutName = .final
+    var layoutName: LayoutName = .finalv4
     
     @Option(name: .customLong("trains", withSingleDash: true),
             help: "Trains JSON file (default \(TrainRoster.defaultFileURL.path) if it exists, otherwise the built-in trains)")
