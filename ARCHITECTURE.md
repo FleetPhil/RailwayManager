@@ -35,7 +35,7 @@ Dependencies: SwiftSerial, swift-argument-parser, SwiftyBeaver (logging, global 
 | `Diagnostics/` | `printStatus()` dump of a snapshot |
 | `Errors/` | `TrainError` (with `isFatal`) |
 | `Extensions/` | Array `isUnique`, a `Queue`, async Sequence helpers, String helpers |
-| `Resources/` | `trains.json` (built-in train roster, see section 4); `params.json` — **legacy, not read by any code** |
+| `Resources/` | `trains.json` (built-in train roster, see section 4) |
 
 ## 3. Runtime architecture
 
@@ -175,7 +175,7 @@ CBUS serial ─► CBUSManager.CBUSEvents ─┘   └─► LayoutManager.proce
 - All signals in `Final26` have address 0 (not wired yet), and it has no block lengths, so `checkLoopLengths` can't check it.
 
 **Dead / legacy code**
-- `Resources/params.json` (older schema, unread), `RailwayHardware.swift` (commented-out protocol), `CBUSHardwarePoint`, `CBUSManager.setPoint/resetPoint/setSignal(_:state:)`, `SignalCoordinator` instance (only statics used), `LayoutEvent.isRouteEvent/didChangeSignals`, `LayoutEventType`, `Queue`, async Sequence helpers, `PathItem.initialPathItemForBlock`, `TrainError.noLockToRelease` (never thrown), `TestTrack2`, `TramSplit`, SunCalc dependency.
+- `RailwayHardware.swift` (commented-out protocol), `CBUSHardwarePoint`, `CBUSManager.setPoint/resetPoint/setSignal(_:state:)`, `SignalCoordinator` instance (only statics used), `LayoutEvent.isRouteEvent/didChangeSignals`, `LayoutEventType`, `Queue`, async Sequence helpers, `PathItem.initialPathItemForBlock`, `TrainError.noLockToRelease` (never thrown), `TestTrack2`, `TramSplit`, SunCalc dependency.
 - `.swiftpm/xcode/ModelRailwayHardware/` held an older standalone copy of the hardware package, since merged into `Sources/ModelRailwayHardware/`. The folder is now empty, but the repo still tracks it as a submodule gitlink (mode 160000) with no `.gitmodules` entry, so `git submodule` commands fail. `git rm --cached .swiftpm/xcode/ModelRailwayHardware` removes the orphan entry.
 
 **Design observations**
