@@ -9,6 +9,6 @@
         }
     ],
     "routines": [
-        { "name": "window", "routes": [1], "repeat": 5, "interval": 30 }
+        { "name": "window", "routes": [1], "repeat": 0, "interval": 300 }
     ]
 }
