@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+#
+# Run the window routine with train 3 on the Raspberry Pi, with the output in a file there.
+#
+#   run-window          start it; if the service is running, first stop all trains, then stop the service
+#   run-window --stop   stop the trains and end the program
+#
+# The program is left running on the Pi after this script ends. Its output goes to ~/run-window.log
+# on the Pi, overwritten on each run. Stopping the service asks for the sudo password on the Pi.
+#
+# Needs the mosquitto clients (brew install mosquitto).
+# Settings (environment): RAILWAY_PI (ssh host), MQTT_HOST, MQTT_PORT.
+
+set -euo pipefail
+
+PI=${RAILWAY_PI:-trainpi}
+MQTT_HOST=${MQTT_HOST:-192.168.68.52}
+MQTT_PORT=${MQTT_PORT:-1883}
+
+SERVICE=RailwayManager@window
+LOG=run-window.log      # in the home directory on the Pi
+TRAIN=3
+STOP_ALL_TRAINS=2       # MQTTManager.RouteParams.RouteCommand
+END_MANAGER=3
+
+fail() {
+    echo "run-window: $*" >&2
+    exit 1
+}
+
+# Send a command to the running program and print its reply (nothing if there is none)
+send() {
+    mosquitto_rr -V mqttv311 -h "$MQTT_HOST" -p "$MQTT_PORT" -q 1 -t railway/route -e railway/result -R -W 10 \
+        -m "{\"command\":$1,\"routeID\":1,\"trainID\":$TRAIN,\"segments\":[]}" || true
+}
+
+# The process ids of any running copy of the program, however it was started
+running() {
+    ssh "$PI" 'pgrep -x RailwayManager || true'
+}
+
+service_state() {
+    ssh "$PI" "systemctl is-active $SERVICE || true"
+}
+
+case "${1:-}" in
+    "") stop_only=false ;;
+    --stop) stop_only=true ;;
+    -h|--help) sed -n '3,12s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) fail "unknown argument '$1' (use --stop or --help)" ;;
+esac
+
+command -v mosquitto_rr >/dev/null || fail "mosquitto_rr not found: install the mosquitto clients"
+
+if $stop_only; then
+    pids=$(running)
+    if [ -z "$pids" ]; then
+        echo "RailwayManager is not running on $PI"
+        exit 0
+    fi
+    echo "Stopping the trains and ending the program..."
+    send $END_MANAGER >/dev/null      # it may exit before replying, so check the process instead
+    sleep 3
+    [ -z "$(running)" ] || fail "RailwayManager is still running on $PI. If a train is moving, cut the track power."
+    echo "Stopped"
+    exit 0
+fi
+
+state=$(service_state)
+if [ "$state" != inactive ] && [ "$state" != failed ]; then
+    echo "$SERVICE is $state: stopping all trains..."
+    reply=$(send $STOP_ALL_TRAINS)
+    case "$reply" in
+        *'"success":true'*) ;;
+        *) fail "stop all trains was not accepted (reply: ${reply:-none}). The service has been left running." ;;
+    esac
+    sleep 3     # the reply only says the request was received
+    echo "Stopping the service..."
+    ssh -t "$PI" "sudo systemctl stop $SERVICE"
+    state=$(service_state)
+    [ "$state" = inactive ] || [ "$state" = failed ] || fail "$SERVICE is still $state"
+fi
+
+pids=$(running)
+[ -z "$pids" ] || fail "RailwayManager is already running on $PI (process $(echo $pids)). Stop it with: $0 --stop"
+
+echo "Starting the window routine with train $TRAIN..."
+# The same lock as the service, so only one copy can drive the CBUS controller.
+# setsid and nohup keep it running after ssh disconnects; stdbuf writes log lines to the file as they happen.
+ssh "$PI" "cd RailwayManager || exit 1
+    setsid nohup flock --nonblock --no-fork /run/lock/RailwayManager.lock \
+    stdbuf -oL -eL .build/debug/RailwayManager -layout window -routine window:$TRAIN --log-level info \
+    > \"\$HOME/$LOG\" 2>&1 < /dev/null &"
+
+sleep 5
+pids=$(running)
+echo "--- $PI:~/$LOG"
+ssh "$PI" "tail -n 15 $LOG"
+echo "---"
+[ -n "$pids" ] || fail "the program did not stay running: see the output above"
+
+echo "Running. Follow the output with: ssh $PI 'tail -f $LOG'"
+echo "Stop the trains and end the program with: $0 --stop"
