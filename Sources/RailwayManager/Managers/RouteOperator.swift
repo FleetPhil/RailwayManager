@@ -41,6 +41,9 @@ actor RouteOperator {
     
     // Train state
     private var lastCommandedTrainSpeed: TrainSpeed = .stop
+    // Set by every stop, and cleared by a new state in which the train moves, both before any await: events
+    // are processed during a wait, so a handler resuming after one must not move a train stopped meanwhile
+    private var isTrainStopped = true
     
     // The segment the front of the train is on, and the path item it is on (nil before the route starts).
     // Each path item is worked out as the front reaches the block before it.
@@ -181,6 +184,11 @@ actor RouteOperator {
         
         if newSpeed != lastCommandedTrainSpeed {
             let trainDirection = try await trainController.trainDirection(train)
+            // No await between this check and recording the new speed
+            guard !isTrainStopped else {
+                log.verbose("\(rd): Not commanding \(newSpeed) speed: train \(train) has been stopped")
+                return
+            }
             log.info("Train speed is \(newSpeed) \(trainDirection) (was \(lastCommandedTrainSpeed))")
             lastCommandedTrainSpeed = newSpeed
             
@@ -193,6 +201,7 @@ actor RouteOperator {
         log.info("Train \(train) stopped (was \(lastCommandedTrainSpeed))")
         
         // Record the stop so the next speed calculation always sends a fresh command
+        isTrainStopped = true
         lastCommandedTrainSpeed = .stop
         try await trainController.setSpeedforTrain(train, speed: .stop)
     }
@@ -204,6 +213,7 @@ actor RouteOperator {
     }
     
     private func setTrainState(_ state: TrainRuntimeState) async throws {
+        if state.isMoving { isTrainStopped = false }
         try await trainController.setTrainState(train, state: state)
     }
     
@@ -543,13 +553,14 @@ actor RouteOperator {
         let stopSensor = try self.stopSensor(in: frontItem.toBlock, direction: frontItem.toDirection, stopAt: currentSegment.stopAt)
         log.verbose("Train \(train) will stop at \(stopSensor) in block \(frontItem.toBlock)")
         
-        try await setTrainState(.stoppingForTimer(stopSensor, waitTime))
-        try await setTrainSpeed(inBlock: frontItem.toBlock)
-        
-        // If this is also the last segment set the route state
+        // If this is also the last segment set the route state. This comes before the awaits below: a repeated
+        // sensor pulse processed during them must see that the stop it makes ends the route
         if currentSegmentIsLast {
             routeState = .ending
         }
+        
+        try await setTrainState(.stoppingForTimer(stopSensor, waitTime))
+        try await setTrainSpeed(inBlock: frontItem.toBlock)
         
         // No more processing for now
     }
