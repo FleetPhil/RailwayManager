@@ -54,6 +54,9 @@ actor MQTTManager: Sendable {
     private var client: MQTTClient? = nil
     private var mqttState: MQTTState = .idle
     
+    // The most recently queued state publish: each one waits for the one before, so they go out in order
+    private var lastQueuedPublish: Task<Void, Never>? = nil
+    
     private let topic = "railway"
     private let stateTopic = "/state"
     private let layoutTopic = "/topology"
@@ -99,9 +102,55 @@ actor MQTTManager: Sendable {
         }
     }
     
-    func disconnect() throws {
+    // Send any queued publishes, then close the connection
+    func disconnect() async throws {
+        await flush()
         try client?.syncShutdownGracefully()
         client = nil
+    }
+    
+    // Queue publishes to be sent in turn, without the caller waiting for the broker, as item states are
+    // published from the middle of train control. A failure is logged, and reported with the event if given
+    private func enqueue(_ payload: String, to topics: [(name: String, retain: Bool)], describing item: String,
+                         failureEvent: LayoutEvent? = nil) {
+        guard let client else { return }
+        
+        let previous = lastQueuedPublish
+        lastQueuedPublish = Task {
+            await previous?.value
+            do {
+                for topic in topics {
+                    try await client.publish(to: topic.name,
+                                             payload: ByteBufferAllocator().buffer(string: payload),
+                                             qos: .atLeastOnce,
+                                             retain: topic.retain)
+                }
+            } catch {
+                log.error("MQTT publish failed for \(item): \(error)")
+                if let failureEvent { await LayoutEventHub.shared.publish(failureEvent) }
+            }
+        }
+    }
+    
+    // Wait for the publishes queued so far to be sent, giving up after the timeout so that an
+    // unresponsive broker can't stop the program ending
+    func flush(timeout: Duration = .seconds(5)) async {
+        guard let pending = lastQueuedPublish else { return }
+        
+        let (results, continuation) = AsyncStream.makeStream(of: Bool.self)
+        Task {
+            await pending.value
+            continuation.yield(true)
+        }
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            continuation.yield(false)
+        }
+        for await isSent in results {
+            if !isSent { log.warning("Gave up waiting for queued MQTT publishes after \(timeout)") }
+            break
+        }
+        timer.cancel()
     }
     
     // Collects topic names from a publish listener task
@@ -181,7 +230,15 @@ actor MQTTManager: Sendable {
         }
     }
     
-    func sendSignalState(signal: Signal, state: SignalState) async throws {
+    // An item's state goes on the state topic and, retained, on its own subtopic (state/<kind>/<id>)
+    // so a viewer that connects later can read the latest state of every item.
+    // A retained message is kept per topic, so the shared state topic cannot be retained itself.
+    private func stateTopics(retainedAs kind: String, id: String) -> [(name: String, retain: Bool)] {
+        [(topic + stateTopic, false), (topic + stateTopic + "/" + kind + "/" + id, true)]
+    }
+    
+    // The item state functions below only queue the publish: they must stay synchronous
+    func sendSignalState(signal: Signal, state: SignalState) throws {
         do {
             let state = LayoutItemState(itemType: .signal,
                                         itemID: "\(signal.id)",
@@ -190,9 +247,7 @@ actor MQTTManager: Sendable {
             if GlobalOptions.noMQTT {
 //                log.debug("Payload: \(payload)")
             } else {
-                try await client?.publish(to: topic + stateTopic,
-                                          payload: ByteBufferAllocator().buffer(string: payload),
-                                          qos: .atLeastOnce)
+                enqueue(payload, to: [(topic + stateTopic, false)], describing: "signal \(signal.id) state")
             }
         } catch {
             handleJSONError(error)
@@ -200,7 +255,7 @@ actor MQTTManager: Sendable {
         }
     }
 
-    func sendPointState(point: Point, state: PointDirection, associatedBlock: String?) async throws {
+    func sendPointState(point: Point, state: PointDirection, associatedBlock: String?) throws {
         do {
             let state = LayoutItemState(itemType: .point,
                                         itemID: "\(point.id)",
@@ -210,9 +265,7 @@ actor MQTTManager: Sendable {
             if GlobalOptions.noMQTT {
 //                log.debug("Payload: \(payload)")
             } else {
-                try await client?.publish(to: topic + stateTopic,
-                                          payload: ByteBufferAllocator().buffer(string: payload),
-                                          qos: .atLeastOnce)
+                enqueue(payload, to: [(topic + stateTopic, false)], describing: "point \(point.id) state")
             }
         } catch {
             handleJSONError(error)
@@ -220,17 +273,7 @@ actor MQTTManager: Sendable {
         }
     }
 
-    // Publish an item's state on the state topic and, retained, on its own subtopic
-    // (state/<kind>/<id>) so a viewer that connects later can read the latest state of every item.
-    // A retained message is kept per topic, so the shared state topic cannot be retained itself.
-    private func publishRetainedState(_ state: LayoutItemState, payload: String, kind: String) async throws {
-        try await client?.publish(to: topic + stateTopic + "/" + kind + "/" + state.itemID,
-                                  payload: ByteBufferAllocator().buffer(string: payload),
-                                  qos: .atLeastOnce,
-                                  retain: true)
-    }
-
-    func sendTrainState(train: Train, state: TrainRuntimeState) async throws {
+    func sendTrainState(train: Train, state: TrainRuntimeState) throws {
         do {
             let state = LayoutItemState(itemType: .train,
                                         itemID: "\(train.id)",
@@ -241,10 +284,8 @@ actor MQTTManager: Sendable {
             if GlobalOptions.noMQTT {
                 log.debug("Payload: \(payload)")
             } else {
-                try await client?.publish(to: topic + stateTopic,
-                                          payload: ByteBufferAllocator().buffer(string: payload),
-                                          qos: .atLeastOnce)
-                try await publishRetainedState(state, payload: payload, kind: "train")
+                enqueue(payload, to: stateTopics(retainedAs: "train", id: state.itemID), describing: "train \(train.id) state",
+                        failureEvent: .didFailToPublishTrainState(train.id))
             }
         } catch {
             handleJSONError(error)
@@ -255,7 +296,7 @@ actor MQTTManager: Sendable {
     func sendBlockRuntimeState(block: Block,
                                blockState: BlockRuntimeState,
                                directionLocks: [Train] = []
-    ) async throws {
+    ) throws {
         var itemState: String = ""
         var additionalInformation: String = ""
         
@@ -288,10 +329,7 @@ actor MQTTManager: Sendable {
             if GlobalOptions.noMQTT {
 //                log.debug("Payload: \(payload)")
             } else {
-                try await client?.publish(to: topic + stateTopic,
-                                          payload: ByteBufferAllocator().buffer(string: payload),
-                                          qos: .atLeastOnce)
-                try await publishRetainedState(state, payload: payload, kind: "block")
+                enqueue(payload, to: stateTopics(retainedAs: "block", id: state.itemID), describing: "block \(block.id) state")
             }
         } catch {
             handleJSONError(error)

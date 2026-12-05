@@ -9,6 +9,8 @@ actor LayoutTrainController {
     // Which way each loco points: the block direction it travels in when commanded DCC forward.
     // A train with no entry faces forward, the orientation all current layouts assume.
     private(set) var trainFacing: [Train: BlockDirection] = [:]
+    
+    private var isHalted = false      // Only stop commands are passed on once set
 
     init() {
     }
@@ -179,11 +181,14 @@ actor LayoutTrainController {
         let direction = try dccDirection(train)
         log.verbose("Train \(train) speed is \(speed) \(direction)")
 
-        if GlobalOptions.noCBUS || GlobalOptions.noDCC {
+        let session = GlobalOptions.noCBUS || GlobalOptions.noDCC ? nil : try await activeDCCSession(train)
+        
+        // No await between this check and passing the command on
+        guard speed == .stop || !isHalted else {
+            log.warning("Train \(train) not set to \(speed): all trains are halted")
             return
         }
-        
-        let session = try await activeDCCSession(train)
+        guard let session else { return }
         try await train.setSpeed(speed, direction: direction, delay: delay, session: session)
     }
     
@@ -198,6 +203,13 @@ actor LayoutTrainController {
         try await train.setFunction(function, on: on, session: session)
     }
 
+    
+    // Stop every train for good, for the layout error state, which can't be left: a route handler that
+    // carries on after a wait must not move a train again
+    func haltAllTrains() async {
+        isHalted = true
+        await stopAllTrains()
+    }
     
     // Stop every active train, best effort: a failure for one train must not prevent
     // stopping the others. Falls back to a track-wide emergency stop on any failure.

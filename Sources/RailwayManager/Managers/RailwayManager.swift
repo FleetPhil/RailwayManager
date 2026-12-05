@@ -227,12 +227,14 @@ struct RailwayManager: ParsableCommand {
         } catch let error as TrainError {
             if error.isFatal {
                 try! await layoutManager.setState(.error)
+                await MQTTManager.shared.flush()    // Let viewers see the error state
                 fatalError("\(error)")
             } else {
                 log.error("Non-fatal: \(error)")
             }
         } catch let error as CBUSError {
             if error.isFatal {
+                await MQTTManager.shared.flush()
                 fatalError("Fatal CBUS Error: \(error)")
             } else {
                 log.error("Non-fatal CBUS Error: \(error)")

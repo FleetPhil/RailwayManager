@@ -62,6 +62,9 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
     // Layout Commands
     case stopAllTrainsResetTrack
     
+    // Telemetry
+    case didFailToPublishTrainState(Int)       // Train id
+    
     nonisolated var description: String {
         switch self {
         case .didSetSensor(let sensor, let orientation):
@@ -89,6 +92,8 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
             
         case .stopAllTrainsResetTrack:
             return "Stop all trains & reset track state"
+        case .didFailToPublishTrainState(let train):
+            return "failed to publish state of train \(train)"
         }
     }
     
@@ -110,6 +115,7 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
             
         case .stopAllTrainsResetTrack:      false
         case .sessionAllocated:             false
+        case .didFailToPublishTrainState:   false
         }
     }
     

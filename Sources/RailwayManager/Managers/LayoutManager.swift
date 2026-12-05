@@ -328,7 +328,7 @@ actor LayoutManager {
             Led.setState(.off, forColour: .green)
             Led.setState(.off, forColour: .blue)
             Led.setState(.on, forColour: .red)
-            await trainController.stopAllTrains()
+            await trainController.haltAllTrains()
         }
         
         self.layoutState = newState
@@ -382,6 +382,11 @@ actor LayoutManager {
         case .stopAllTrainsResetTrack:
             await trainController.stopAllTrains()
             try await resetTrackState()
+            
+        // A lost broker can't be used to stop the trains, so a train state that can't be published is
+        // an application error: the layout goes to the error state
+        case .didFailToPublishTrainState:
+            throw TrainError.applicationError("MQTT publish failed for train state")
             
         // DCC management
         case .didGetSession(session: let session, address: let address):
