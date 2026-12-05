@@ -44,6 +44,8 @@ actor RouteOperator {
     // Set by every stop, and cleared by a new state in which the train moves, both before any await: events
     // are processed during a wait, so a handler resuming after one must not move a train stopped meanwhile
     private var isTrainStopped = true
+    // Set by a stop all: the operator takes no further action, including any it was part way through
+    private(set) var isRetired = false
     
     // The segment the front of the train is on, and the path item it is on (nil before the route starts).
     // Each path item is worked out as the front reaches the block before it.
@@ -77,6 +79,21 @@ actor RouteOperator {
         self.layout = layout
         self.stateService = stateService
         self.trainController = trainController
+    }
+    
+    // Abandon the route for good (stop all). Handlers waiting part way through a step return without acting,
+    // as the train may since have been stopped, moved or given a route by a new operator
+    func retire() {
+        isRetired = true
+        isTrainStopped = true
+        startSequenceTask?.cancel()
+        routeState = .dormant
+    }
+    
+    // Wait part way through a route step: false if the operator was retired meanwhile
+    private func pause(for duration: Duration) async throws -> Bool {
+        try await Task.sleep(for: duration)
+        return !isRetired
     }
     
     // MARK: - Current position accessors
@@ -213,6 +230,7 @@ actor RouteOperator {
     }
     
     private func setTrainState(_ state: TrainRuntimeState) async throws {
+        guard !isRetired else { return }
         if state.isMoving { isTrainStopped = false }
         try await trainController.setTrainState(train, state: state)
     }
@@ -228,8 +246,9 @@ actor RouteOperator {
             try await Task.sleep(for: .seconds(delay))
         case nil:
             try await trainController.setTrainFunction(train: train, function: function, on: true)
-            try await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(delay))
             try await trainController.setTrainFunction(train: train, function: function, on: false)
+            try Task.checkCancellation()        // Still switched off if the wait was cancelled
         }
     }
     
@@ -250,6 +269,7 @@ actor RouteOperator {
             }
             
             // Start sequence complete: sensor events are processed from here on
+            guard !isRetired else { return }
             routeState = .active
             
             try await processOccupiedRouteBlock()
@@ -266,6 +286,7 @@ actor RouteOperator {
     // Process the track event and execute route commands if able based on the layout state
     // Sensor set events are dispatched to handleSensorSet() from the layout manager
     func handleStartRouteEvent() async throws {
+        guard !isRetired else { return }
         guard routeState.isInactive else {
             throw TrainError.trainAlreadyActive(train.id)
         }
@@ -295,6 +316,11 @@ actor RouteOperator {
     
     // Dispatch a sensor event based on which end of the train tripped it and where it sits on the current path
     func handleSensorSet(_ sensor: Sensor, orientation: SensorEventOrientation) async throws {
+        guard !isRetired else {
+            log.info("\(rd): Route abandoned: sensor \(sensor) ignored")
+            return
+        }
+        
         let trainSensor =
             try await trainController.trainSensorLocationForOrientation(train: train, orientation: orientation)
 
@@ -374,10 +400,10 @@ actor RouteOperator {
         if case .stoppingForTimer(let stopSensor, let timer) = try await trainController.trainState(train),
                   sensor == stopSensor || isLongTrainStop {
             guard beginStop(at: sensor) else { return }
-            try await stopAfterDelay(for: stopSensor)
+            guard try await stopAfterDelay(for: stopSensor) else { return }
             try await setTrainState(.stoppedAtSensor(sensor))
             
-            try await Task.sleep(for: .seconds(timer.timeInterval))
+            guard try await pause(for: .seconds(timer.timeInterval)) else { return }
             
             log.verbose("Timer ends for \(train)")
             
@@ -400,7 +426,7 @@ actor RouteOperator {
     // Cleanup at end of route after last sensor has been set
     private func endRoute(atSensor: Sensor) async throws {
         // TODO: add stopping event after timer instead of sleep
-        try await stopAfterDelay(for: atSensor)
+        guard try await stopAfterDelay(for: atSensor) else { return }
         try await setTrainState(.idle(atSensor.location.block))
         
         // Free any resources owned by this train except the block with the sensor that it has stopped at
@@ -415,16 +441,17 @@ actor RouteOperator {
         rearItems.removeAll()
         
         if let waitTime = currentSegment.waitTime {
-            try await Task.sleep(for: .seconds(waitTime.timeInterval))
+            guard try await pause(for: .seconds(waitTime.timeInterval)) else { return }
         }
         
         // Run the train's stop functions (e.g. sounds, light off) in order, waiting for each function's delay
         for stopFunction in train.stopFunctions {
             log.verbose("\(rd): Stop function \(stopFunction.function) for train \(train.id)")
             try await runFunction(stopFunction.function, delay: stopFunction.delay, latching: stopFunction.latching)
+            guard !isRetired else { return }
         }
         
-        try await Task.sleep(for: .milliseconds(100))
+        guard try await pause(for: .milliseconds(100)) else { return }
         
         // End the DCC session
         try await trainController.releaseSession(for: train)
@@ -433,13 +460,15 @@ actor RouteOperator {
         await LayoutEventHub.shared.publish(.didEndRoute(train))
     }
     
-    // Stop the train once it has run on past the stop sensor by the sensor's stop delay
-    private func stopAfterDelay(for sensor: Sensor) async throws {
+    // Stop the train once it has run on past the stop sensor by the sensor's stop delay.
+    // False, without stopping it, if the operator was retired during the delay
+    private func stopAfterDelay(for sensor: Sensor) async throws -> Bool {
         let delay = stopDelay(sensor: sensor)
         if delay > 0 {
-            try await Task.sleep(for: .seconds(delay))
+            guard try await pause(for: .seconds(delay)) else { return false }
         }
         try await stopTrain()
+        return true
     }
     
     // Return the delay before stopping for the train at this sensor
@@ -480,6 +509,8 @@ actor RouteOperator {
     // A track resource has been freed: resume if it is the one we are waiting for, or if waiting to
     // enter the segment's end block and the freed block is one the segment can end in
     func handleFreedResource(_ trackResource: TrackResource) async throws {
+        guard !isRetired else { return }
+        
         switch try await trainController.trainState(train) {
         case .stoppingForResource(let awaitedResource, _), .stoppedForResource(let awaitedResource, _):
             guard let waitingItem = frontItem else { break }
@@ -584,6 +615,7 @@ actor RouteOperator {
     }
     
     private func processNextFrontPathItem() async throws {
+        guard !isRetired else { return }
         let isRouteStart = frontItem == nil
         let trainState = try await trainController.trainState(train)
         

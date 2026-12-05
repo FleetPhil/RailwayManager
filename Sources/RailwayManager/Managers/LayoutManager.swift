@@ -23,6 +23,8 @@ actor LayoutManager {
     
     // Active Routes
     private var routeOperators: [Train : RouteOperator] = [:]
+    // The number of stop alls so far: routes and routines started before the latest one are abandoned
+    private(set) var stopAllCount = 0
 
     // Handles for long-lived background tasks — stored so they can be cancelled
     private var backgroundTasks: [Task<Void, Never>] = []
@@ -137,10 +139,17 @@ actor LayoutManager {
         }
     }
     
+    // Abandon every route, for a stop all or before shutting down. The operators are kept, so that a late
+    // sensor from one of their trains is ignored, until each train is given a new route
+    private func abandonRoutes() async {
+        stopAllCount += 1
+        for routeOperator in routeOperators.values {
+            await routeOperator.retire()
+        }
+    }
+    
     // Set track state to dormant
     private func resetTrackState() async throws {
-        routeOperators.removeAll()
-        
         try await setState(.dormant)
         
         // Reset block and point states
@@ -198,7 +207,7 @@ actor LayoutManager {
         
         // Reuse the train's route operator if it has one (it must not be running a route), otherwise create one
         let routeOperator: RouteOperator
-        if let existingOperator = routeOperators[train] {
+        if let existingOperator = routeOperators[train], await !existingOperator.isRetired {
             if await isRunningRoute(train) {
                 throw TrainError.trainAlreadyActive(train.id)
             }
@@ -230,19 +239,21 @@ actor LayoutManager {
         await LayoutEventHub.shared.publish(.didStartRoute(train))
     }
     
-    // Run a route and return when the train has finished it; throws if it fails to start or ends in error
-    func runRouteAndWait(route: Route, train: Train) async throws {
+    // Run a route and return when the train has finished it, or the route is abandoned by a stop all
+    // (stopAllCount changes from that given); throws if it fails to start or ends in error
+    func runRouteAndWait(route: Route, train: Train, unlessStoppedSince stops: Int) async throws {
         // Subscribe before starting so the end event cannot be missed
         let events = await LayoutEventHub.shared.subscribe()
+        guard stopAllCount == stops else { return }
         try await runRoute(route: route, train: train)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await event in events where event == .didEndRoute(train) { return }
             }
-            // A failed route publishes no event, so watch for the error state
+            // A failed or abandoned route publishes no event, so watch for the error state and a stop all
             group.addTask { [self] in
-                while true {
+                while await stopAllCount == stops {
                     if let routeOperator = await routeOperators[train],
                        case .error(let error) = await routeOperator.routeState {
                         throw error
@@ -380,6 +391,7 @@ actor LayoutManager {
             
         // Stop trains and reset track state
         case .stopAllTrainsResetTrack:
+            await abandonRoutes()       // First, so no route can move a train once it is stopped
             await trainController.stopAllTrains()
             try await resetTrackState()
             
@@ -466,6 +478,7 @@ actor LayoutManager {
 
         case 3:
             // Stop all trains & shut down
+            await abandonRoutes()
             await completeShutdown()
             try? await MQTTManager.shared.disconnect()
             
