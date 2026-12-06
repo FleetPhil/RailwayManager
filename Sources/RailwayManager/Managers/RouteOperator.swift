@@ -30,20 +30,86 @@ actor RouteOperator {
     let stateService: LayoutTrackStateService
     let trainController: LayoutTrainController
     
-    // Operator State
-    private(set) var routeState: RouteState = .dormant {
+    // Where the operator is in running the route: the one record of its control state.
+    // Set before any await, as events are processed during a wait: a handler resuming after one
+    // must allow for a phase changed meanwhile (e.g. not move a train that has since been stopped)
+    private enum Phase: Equatable {
+        case dormant                                    // No route: never run, or abandoned by a stop all
+        case starting                                   // Start functions running, train stopped
+        case departing                                  // Start sequence done: reserving the first path item
+        case running(PathItem)                          // Front item reserved, train moving
+        case waitingForResource(TrackResource, PathItem, stopped: Bool)  // Path item blocked: stopping (at the block end) or stopped
+        case arriving                                   // Front entered the block it stops in: setting block states
+        case approachingStop(Sensor, WaitTime, endsRoute: Bool)  // Heading for the stop sensor
+        case runningToEnd                               // Last segment has no wait: ends at the next sensor in its end block
+        case stopping(Sensor, endsRoute: Bool)          // Stop claimed: running on past the sensor by its stop delay
+        case stoppedAtSensor(Sensor)                    // Stopped at a segment end for its wait time
+        case finishing                                  // Stopped at the route end: freeing blocks, stop functions, session
+        case ended
+        case error(TrainError)
+
+        var routeState: RouteState {
+            switch self {
+            case .dormant:                                  .dormant
+            case .starting:                                 .starting
+            case .departing, .running, .waitingForResource, .arriving, .stoppedAtSensor,
+                 .approachingStop(_, _, endsRoute: false), .stopping(_, endsRoute: false):
+                                                            .active
+            case .approachingStop(_, _, endsRoute: true), .stopping(_, endsRoute: true),
+                 .runningToEnd, .finishing:                 .ending
+            case .ended:                                    .ended
+            case .error(let error):                         .error(error)
+            }
+        }
+
+        // The train is moving (or has been told to): a new speed may be commanded
+        var isTrainMoving: Bool {
+            switch self {
+            case .running, .waitingForResource(_, _, stopped: false), .arriving, .approachingStop,
+                 .runningToEnd, .stopping:
+                true
+            default:
+                false
+            }
+        }
+
+        // The train is slowing to stop: at a sensor, or at the end of its block for a resource
+        var isStopping: Bool {
+            switch self {
+            case .waitingForResource(_, _, stopped: false), .approachingStop, .stopping:    true
+            default:                                                                        false
+            }
+        }
+
+        // The front has entered the block it stops in for the front item: a repeated pulse of the block's
+        // start sensor must not do it again
+        var hasArrivedToStop: Bool {
+            switch self {
+            case .arriving, .approachingStop, .stopping, .stoppedAtSensor, .finishing, .ended:  true
+            default:                                                                            false
+            }
+        }
+    }
+
+    private var phase: Phase = .dormant {
         didSet {
-            if routeState != oldValue {
+            if routeState != oldValue.routeState {
                 log.info("\(rd): Route state now \(routeState)")
             }
         }
     }
-    
+
+    // Change the phase, unless the operator has been retired
+    private func setPhase(_ newPhase: Phase) {
+        guard !isRetired else { return }
+        phase = newPhase
+    }
+
+    // Operator State
+    var routeState: RouteState { phase.routeState }
+
     // Train state
     private var lastCommandedTrainSpeed: TrainSpeed = .stop
-    // Set by every stop, and cleared by a new state in which the train moves, both before any await: events
-    // are processed during a wait, so a handler resuming after one must not move a train stopped meanwhile
-    private var isTrainStopped = true
     // Set by a stop all: the operator takes no further action, including any it was part way through
     private(set) var isRetired = false
     
@@ -59,10 +125,6 @@ actor RouteOperator {
     // The path items the front has moved on to that the rear has not yet cleared, oldest first:
     // the rear of the train is on the first
     private var rearItems: [PathItem] = []
-    // A sensor can pulse more than once as a train passes it, so each step of a stop is taken only once
-    // for the front item: arriving in the block to stop in, and then stopping at its stop sensor
-    private var hasBegunStopArrival = false
-    private var hasBegunStop = false
 
     var rd: String {
         "R\(train.id)"
@@ -85,9 +147,8 @@ actor RouteOperator {
     // as the train may since have been stopped, moved or given a route by a new operator
     func retire() {
         isRetired = true
-        isTrainStopped = true
         startSequenceTask?.cancel()
-        routeState = .dormant
+        phase = .dormant
     }
     
     // Wait part way through a route step: false if the operator was retired meanwhile
@@ -136,8 +197,6 @@ actor RouteOperator {
         frontItem = nil
         frontItemEndBlock = nil
         rearItems = []
-        hasBegunStopArrival = false
-        hasBegunStop = false
 
         try await LayoutEventHub.shared.publish(.didOccupyBlock(startBlock, train))
 
@@ -165,11 +224,10 @@ actor RouteOperator {
         
         var delay: TimeInterval = 0
         
-        // If train state is stopping speed is slow
-        switch try await trainController.trainState(train) {
-        case .stoppingForResource, .stoppingForTimer:
+        // If the train is stopping speed is slow
+        if phase.isStopping {
             newSpeed = .slow
-        default:
+        } else {
             // If no block exit speed is slow
             let blockDirection = try await travelDirection(in: inBlock)
             if [.noExit, .none].contains(inBlock.blockExit[blockDirection]) {
@@ -202,7 +260,7 @@ actor RouteOperator {
         if newSpeed != lastCommandedTrainSpeed {
             let trainDirection = try await trainController.trainDirection(train)
             // No await between this check and recording the new speed
-            guard !isTrainStopped else {
+            guard phase.isTrainMoving else {
                 log.verbose("\(rd): Not commanding \(newSpeed) speed: train \(train) has been stopped")
                 return
             }
@@ -213,25 +271,25 @@ actor RouteOperator {
         }
     }
     
-    // Stop the train immediately
+    // Stop the train immediately. The caller has already set a phase in which the train is stopped
     private func stopTrain() async throws {
         log.info("Train \(train) stopped (was \(lastCommandedTrainSpeed))")
-        
+
         // Record the stop so the next speed calculation always sends a fresh command
-        isTrainStopped = true
         lastCommandedTrainSpeed = .stop
         try await trainController.setSpeedforTrain(train, speed: .stop)
     }
-    
+
     // Stop the train and wait for the resource to be freed before moving on to the path item
     private func stopForResource(_ resource: TrackResource, item: PathItem) async throws {
+        setPhase(.waitingForResource(resource, item, stopped: true))
         try await stopTrain()
         try await setTrainState(.stoppedForResource(resource, item))
     }
-    
+
+    // Publish the train's runtime state. The phase, set by the caller before any await, is what the operator acts on
     private func setTrainState(_ state: TrainRuntimeState) async throws {
         guard !isRetired else { return }
-        if state.isMoving { isTrainStopped = false }
         try await trainController.setTrainState(train, state: state)
     }
     
@@ -275,7 +333,7 @@ actor RouteOperator {
             // Route was cancelled during the start sequence: nothing to do
         } catch {
             log.error("\(rd): Route start failed: \(error)")
-            routeState = .error(error as? TrainError ?? .applicationError("Route start failed: \(error)"))
+            setPhase(.error(error as? TrainError ?? .applicationError("Route start failed: \(error)")))
         }
     }
     
@@ -302,7 +360,7 @@ actor RouteOperator {
         guard let startBlock else { throw TrainError.noStartBlockForRoute(route.id) }
         try await stateService.setStateForBlock(startBlock, newState: .occupied(train, route.initialDirection))
         
-        routeState = .starting
+        setPhase(.starting)
         
         // Set the direction and stop the train
         try await trainController.setTrainDirection(train, direction: route.initialDirection)
@@ -393,7 +451,7 @@ actor RouteOperator {
         case .start:
             try await startRoute()
         case .startSequenceDone:
-            routeState = .active
+            setPhase(.departing)
             try await processOccupiedRouteBlock()
         case .frontEnteredToBlock:
             try await processOccupiedRouteBlock()
@@ -424,44 +482,42 @@ actor RouteOperator {
             isLongTrainStop = true
         }
         
-        // Check for the last block of the route
-        if routeState == .ending {
-            guard beginStop(at: sensor) else { return }
+        // A sensor can pulse more than once as a train passes it: the stop is claimed by moving to .stopping
+        // before any await, so it is made only once
+        switch phase {
+        case .approachingStop(_, _, endsRoute: true), .runningToEnd:
+            // The last block of the route: any sensor in it ends the route
+            setPhase(.stopping(sensor, endsRoute: true))
             try await endRoute(atSensor: sensor)
-            return
-        }
-        
-        // Check if we should stop at this sensor for a timer
-        if case .stoppingForTimer(let stopSensor, let timer) = try await trainController.trainState(train),
-                  sensor == stopSensor || isLongTrainStop {
-            guard beginStop(at: sensor) else { return }
-            guard try await stopAfterDelay(for: stopSensor) else { return }
+
+        case .stopping(_, endsRoute: true), .finishing:
+            log.verbose("\(rd): Already stopping, ignoring sensor \(sensor)")
+
+        case .approachingStop(let stopSensor, let timer, endsRoute: false) where sensor == stopSensor || isLongTrainStop:
+            // Stop at this sensor for the segment's wait time
+            setPhase(.stopping(stopSensor, endsRoute: false))
+            guard try await stopAfterDelay(for: stopSensor, stoppedPhase: .stoppedAtSensor(sensor)) else { return }
             try await setTrainState(.stoppedAtSensor(sensor))
-            
+
             guard try await pause(for: .seconds(timer.timeInterval)) else { return }
-            
+
             log.verbose("Timer ends for \(train)")
-            
+
             // Now move on starting with request for the next track resource
             try await processNextFrontPathItem()
-        }
-    }
-    
-    // Claim the stop for the front item: false if it is already under way (a repeated sensor pulse).
-    // Must be called with no await between it and the check that decided to stop
-    private func beginStop(at sensor: Sensor) -> Bool {
-        guard !hasBegunStop else {
+
+        case .stopping(let stopSensor, endsRoute: false) where sensor == stopSensor || isLongTrainStop:
             log.verbose("\(rd): Already stopping, ignoring sensor \(sensor)")
-            return false
+
+        default:
+            break
         }
-        hasBegunStop = true
-        return true
     }
 
     // Cleanup at end of route after last sensor has been set
     private func endRoute(atSensor: Sensor) async throws {
         // TODO: add stopping event after timer instead of sleep
-        guard try await stopAfterDelay(for: atSensor) else { return }
+        guard try await stopAfterDelay(for: atSensor, stoppedPhase: .finishing) else { return }
         try await setTrainState(.idle(atSensor.location.block))
         
         // Free any resources owned by this train except the block with the sensor that it has stopped at
@@ -491,17 +547,18 @@ actor RouteOperator {
         // End the DCC session
         try await trainController.releaseSession(for: train)
 
-        routeState = .ended
+        setPhase(.ended)
         await LayoutEventHub.shared.publish(.didEndRoute(train))
     }
-    
-    // Stop the train once it has run on past the stop sensor by the sensor's stop delay.
-    // False, without stopping it, if the operator was retired during the delay
-    private func stopAfterDelay(for sensor: Sensor) async throws -> Bool {
+
+    // Stop the train once it has run on past the stop sensor by the sensor's stop delay, moving to the
+    // stopped phase as it is stopped. False, without stopping it, if the operator was retired during the delay
+    private func stopAfterDelay(for sensor: Sensor, stoppedPhase: Phase) async throws -> Bool {
         let delay = stopDelay(sensor: sensor)
         if delay > 0 {
             guard try await pause(for: .seconds(delay)) else { return false }
         }
+        setPhase(stoppedPhase)
         try await stopTrain()
         return true
     }
@@ -529,8 +586,8 @@ actor RouteOperator {
     private func handleFrontAtFromBlockEnd(_ sensor: Sensor, pathItem: PathItem) async throws {
         // The front of the train is at the end of the from block
         // Check if we should stop
-        switch try await trainController.trainState(train) {
-        case .stoppingForResource(let trackResource, _):
+        switch phase {
+        case .waitingForResource(let trackResource, _, stopped: false):
             // Stop and wait as this is the end of a block
             try await stopForResource(trackResource, item: pathItem)
             
@@ -549,8 +606,8 @@ actor RouteOperator {
     }
 
     private func retryForFreedResource(_ trackResource: TrackResource) async throws {
-        switch try await trainController.trainState(train) {
-        case .stoppingForResource(let awaitedResource, _), .stoppedForResource(let awaitedResource, _):
+        switch phase {
+        case .waitingForResource(let awaitedResource, _, _):
             guard let waitingItem = frontItem else { break }
             let isAwaited = awaitedResource == trackResource
             var isFreedEndBlock: Bool {
@@ -594,11 +651,11 @@ actor RouteOperator {
         // We are stopping in toBlock if this is the end of the segment and a wait time has been defined
         let stopWaitTime = frontItem.toBlock == frontItemEndBlock ? currentSegment.waitTime : nil
         if stopWaitTime != nil {
-            guard !hasBegunStopArrival else {
+            guard !phase.hasArrivedToStop else {
                 log.verbose("\(rd): Already arrived in block \(frontItem.toBlock), ignoring repeated sensor")
                 return
             }
-            hasBegunStopArrival = true      // Set before any await, as a repeat can arrive during one
+            setPhase(.arriving)      // Set before any await, as a repeat can arrive during one
         }
 
         // Set the state on the vacating block and the occupied block
@@ -622,12 +679,9 @@ actor RouteOperator {
         let stopSensor = try self.stopSensor(in: frontItem.toBlock, direction: frontItem.toDirection, stopAt: currentSegment.stopAt)
         log.verbose("Train \(train) will stop at \(stopSensor) in block \(frontItem.toBlock)")
         
-        // If this is also the last segment set the route state. This comes before the awaits below: a repeated
-        // sensor pulse processed during them must see that the stop it makes ends the route
-        if currentSegmentIsLast {
-            routeState = .ending
-        }
-        
+        // Head for the stop sensor, ending the route there if this is the last segment. This comes before the
+        // awaits below: a sensor pulse processed during them must see the stop it makes
+        setPhase(.approachingStop(stopSensor, waitTime, endsRoute: currentSegmentIsLast))
         try await setTrainState(.stoppingForTimer(stopSensor, waitTime))
         try await setTrainSpeed(inBlock: frontItem.toBlock)
         
@@ -655,17 +709,15 @@ actor RouteOperator {
     private func processNextFrontPathItem() async throws {
         guard !isRetired else { return }
         let isRouteStart = frontItem == nil
-        let trainState = try await trainController.trainState(train)
-        
+        let startPhase = phase
+
         // Move to the next path item
         guard let nextItem = try await nextFrontPathItem() else {
-            routeState = .ending
+            setPhase(.runningToEnd)
             return      // No more
         }
         frontItem = nextItem
         rearItems.append(nextItem)
-        hasBegunStopArrival = false
-        hasBegunStop = false
         
         // Check for change in direction: a new segment starting in the opposite direction to the
         // train's travel direction in its current block reverses the train, which reverses its
@@ -700,7 +752,7 @@ actor RouteOperator {
             // Stay stopped until the resource is freed
             var isPastEndSensor: Bool {
                 if isRouteStart { return true }
-                if case .stoppedAtSensor(let sensor) = trainState {
+                if case .stoppedAtSensor(let sensor) = startPhase {
                     return sensor.block == nextItem.fromBlock && sensor.location.isEnd(nextItem.fromDirection)
                 }
                 return false
@@ -709,6 +761,7 @@ actor RouteOperator {
                 try await stopForResource(blockingResource, item: nextItem)
                 return
             }
+            setPhase(.waitingForResource(blockingResource, nextItem, stopped: false))
             try await setTrainState(.stoppingForResource(blockingResource, nextItem))
         } else {
             // Set the points on this path without default values
@@ -795,8 +848,8 @@ actor RouteOperator {
         return (shortestPath.pathItems[0], toBlock)
     }
     
-    // Retry the path item after a resource was freed: move on if it can now be reserved (the route is
-    // active again), otherwise stop and keep waiting, leaving the route state unchanged
+    // Retry the path item after a resource was freed: move on if it can now be reserved,
+    // otherwise stop and keep waiting
     private func resumeWithPathItem(_ item: PathItem) async throws {
         if let blockingResource = try await reserveOrRun(item) {
             // Stop the train if it is moving (normally stopped) and wait for the resource to be freed
@@ -807,8 +860,6 @@ actor RouteOperator {
         // No blocking resource: update the state to reflect the new item
         try await stateService.setStateForBlock(item.fromBlock, newState : .occupied(train, item.fromDirection))
         try await setTrainSpeed(inBlock: item.fromBlock)
-        
-        routeState = .active
     }
     
     // Try to reserve the path item, returning the blocking resource if the reservation failed.
@@ -820,6 +871,7 @@ actor RouteOperator {
         
         // No blocking resource - just carry on
         // Power the route. The train state comes first: while it is waiting for a resource its end signal is at stop
+        setPhase(.running(item))
         try await setTrainState(.running(item))
         try await setTrainSpeed(inBlock: item.fromBlock)
         return nil
