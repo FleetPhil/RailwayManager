@@ -611,11 +611,17 @@ actor RouteOperator {
 
         case .frontAtFromBlockEnd(let sensor, let item):
             // The front item has not moved on: a train stopping for a resource stops here and waits
-            if case .waitingForResource(let resource, _, stopped: false) = phase {
+            switch phase {
+            case .waitingForResource(let resource, _, stopped: false):
                 setPhase(.waitingForResource(resource, item, stopped: true))
                 return [.stopTrain, .publishTrainState(.stoppedForResource(resource, item))]
+            case .waitingForResource(_, _, stopped: true):
+                // A repeated pulse: the train is stopped at the end of the block, still holding it
+                log.verbose("\(rd): Stopped for a resource, ignoring sensor \(sensor)")
+                return []
+            default:
+                return [.markVacating(sensor.block, item.fromDirection)]
             }
-            return [.markVacating(sensor.block, item.fromDirection)]
 
         case .rearEnteredToBlock(_, let item):
             return [.vacate(item.fromBlock)]
