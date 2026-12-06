@@ -270,9 +270,7 @@ actor RouteOperator {
             
             // Start sequence complete: sensor events are processed from here on
             guard !isRetired else { return }
-            routeState = .active
-            
-            try await processOccupiedRouteBlock()
+            try await dispatch(.startSequenceDone)
         } catch is CancellationError {
             // Route was cancelled during the start sequence: nothing to do
         } catch {
@@ -296,6 +294,11 @@ actor RouteOperator {
         // Train will be commanded to move when first transition is clear
         // Trigger processing for this block being occupied
         
+        try await dispatch(.start)
+    }
+
+    // Mark the start block occupied, stop the train and run the start sequence
+    private func startRoute() async throws {
         guard let startBlock else { throw TrainError.noStartBlockForRoute(route.id) }
         try await stateService.setStateForBlock(startBlock, newState: .occupied(train, route.initialDirection))
         
@@ -333,50 +336,82 @@ actor RouteOperator {
         log.info("Sensor \(sensor) \(orientation) set at \(startEndText) of block \(sensor.block) for train \(train) ")
         
         switch trainSensor {
-        case .front:    try await handleFrontSensor(sensor, isStartOfBlock: isStartOfBlock, isEndOfBlock: isEndOfBlock)
-        case .rear:     try await handleRearSensor(sensor, isStartOfBlock: isStartOfBlock, isEndOfBlock: isEndOfBlock)
+        case .front:    try await dispatchFrontSensor(sensor, isStartOfBlock: isStartOfBlock, isEndOfBlock: isEndOfBlock)
+        case .rear:     try await dispatchRearSensor(sensor, isStartOfBlock: isStartOfBlock)
         }
     }
-    
-    // The front of the train has set a sensor
-    private func handleFrontSensor(_ sensor: Sensor, isStartOfBlock: Bool, isEndOfBlock: Bool) async throws {
+
+    // The front of the train has set a sensor: turn it into route events by where it is on the front item
+    private func dispatchFrontSensor(_ sensor: Sensor, isStartOfBlock: Bool, isEndOfBlock: Bool) async throws {
         guard let frontItem else { return }      // Route not started
         if sensor.block == frontItem.toBlock {
             if isStartOfBlock {
-                // Start of the next block in the path
-                try await processOccupiedRouteBlock()
+                try await dispatch(.frontEnteredToBlock(sensor))
             }
-            // Sensor is at the front of the train in the to block and is not only a start sensor.
-            // A .single sensor is both start and end, so it gets both steps, in this order:
-            // processOccupiedRouteBlock sets up any stop that checkForTrainStop then acts on
+            // A .single sensor is both start and end, so it gives both events, in this order:
+            // entering the block sets up any stop that the sensor in the block then acts on
             if isEndOfBlock || !isStartOfBlock {
-                try await checkForTrainStop(sensor, byRear: false, isEndOfBlock: isEndOfBlock)
+                try await dispatch(.frontInToBlock(sensor, isEndOfBlock: isEndOfBlock))
             }
         } else if isEndOfBlock && sensor.block == frontItem.fromBlock {
-            // Sensor is at the front of the train at the end of the from block
-            // Path has not incremented forward so likely this is because of a resource conflict
-            // check if the train should stop
-            try await handleFrontAtFromBlockEnd(sensor, pathItem: frontItem)
+            // The front item has not moved on, likely because of a resource conflict
+            try await dispatch(.frontAtFromBlockEnd(sensor, frontItem))
         }
     }
-    
-    // The rear of the train has set a sensor
-    private func handleRearSensor(_ sensor: Sensor, isStartOfBlock: Bool, isEndOfBlock: Bool) async throws {
+
+    // The rear of the train has set a sensor: turn it into route events by where it is on the rear item
+    private func dispatchRearSensor(_ sensor: Sensor, isStartOfBlock: Bool) async throws {
         guard let rearItem = rearItems.first else { return }     // Rear has cleared every item so far
         if isStartOfBlock && sensor.block == rearItem.toBlock {
-            // Sensor at the back of the train is at the start of the to block in the current path
-            // So train is clear of the previous block and any turnouts etc
             // There could be more than 1 vacating block, only vacate the one where the sensor is
-            try await processVacatedBlock(rearItem.fromBlock)
+            try await dispatch(.rearEnteredToBlock(sensor, rearItem))
         }
-        
+
         // The rear passing the start of the end block: the train is wholly in it
         if isStartOfBlock && isStoppingOnEntry && sensor.block == frontItemEndBlock {
-            try await checkForTrainStop(sensor, byRear: true, isEndOfBlock: isEndOfBlock)
+            try await dispatch(.rearEnteredEndBlock(sensor))
         }
     }
-    
-    // check if we should stop at this sensor at a segment end
+
+    // MARK: - Route events
+
+    // Something that has happened to the route: from a sensor, the layout or the operator's own steps
+    private enum RouteEvent {
+        case start                                          // Run the route: start sequence, then move off
+        case startSequenceDone                              // Start functions finished
+        case frontEnteredToBlock(Sensor)                    // Front at the start of the front item's toBlock
+        case frontInToBlock(Sensor, isEndOfBlock: Bool)     // Front at a sensor in the toBlock that is not only a start sensor
+        case frontAtFromBlockEnd(Sensor, PathItem)          // Front at the end of the front item's fromBlock
+        case rearEnteredToBlock(Sensor, PathItem)           // Rear at the start of the rear item's toBlock: its fromBlock is clear
+        case rearEnteredEndBlock(Sensor)                    // Rear at the start of the end block, stopping on entry: train wholly in it
+        case resourceFreed(TrackResource)                   // A track resource another train held is free
+    }
+
+    // Process a route event
+    private func dispatch(_ event: RouteEvent) async throws {
+        switch event {
+        case .start:
+            try await startRoute()
+        case .startSequenceDone:
+            routeState = .active
+            try await processOccupiedRouteBlock()
+        case .frontEnteredToBlock:
+            try await processOccupiedRouteBlock()
+        case .frontInToBlock(let sensor, let isEndOfBlock):
+            try await checkForTrainStop(sensor, byRear: false, isEndOfBlock: isEndOfBlock)
+        case .frontAtFromBlockEnd(let sensor, let item):
+            try await handleFrontAtFromBlockEnd(sensor, pathItem: item)
+        case .rearEnteredToBlock(_, let item):
+            try await processVacatedBlock(item.fromBlock)
+        case .rearEnteredEndBlock(let sensor):
+            try await checkForTrainStop(sensor, byRear: true, isEndOfBlock: false)
+        case .resourceFreed(let resource):
+            try await retryForFreedResource(resource)
+        }
+    }
+
+    // check if we should stop at this sensor at a segment end.
+    // isEndOfBlock is only used for a front sensor
     private func checkForTrainStop(_ sensor: Sensor, byRear: Bool, isEndOfBlock: Bool) async throws {
         // A segment that stops once the train is wholly in its end block stops when the rear passes the
         // start sensor. The front reaching the end of the block first means the train is longer than the
@@ -510,7 +545,10 @@ actor RouteOperator {
     // enter the segment's end block and the freed block is one the segment can end in
     func handleFreedResource(_ trackResource: TrackResource) async throws {
         guard !isRetired else { return }
-        
+        try await dispatch(.resourceFreed(trackResource))
+    }
+
+    private func retryForFreedResource(_ trackResource: TrackResource) async throws {
         switch try await trainController.trainState(train) {
         case .stoppingForResource(let awaitedResource, _), .stoppedForResource(let awaitedResource, _):
             guard let waitingItem = frontItem else { break }
