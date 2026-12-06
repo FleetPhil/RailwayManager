@@ -151,18 +151,13 @@ actor RouteOperator {
         self.trainController = trainController
     }
     
-    // Abandon the route for good (stop all). Handlers waiting part way through a step return without acting,
-    // as the train may since have been stopped, moved or given a route by a new operator
+    // Abandon the route for good (stop all): any timer is cancelled and later events are ignored, as the
+    // train may since have been stopped, moved or given a route by a new operator
     func retire() {
         isRetired = true
-        startSequenceTask?.cancel()
+        timer?.task?.cancel()
+        timer = nil
         phase = .dormant
-    }
-    
-    // Wait part way through a route step: false if the operator was retired meanwhile
-    private func pause(for duration: Duration) async throws -> Bool {
-        try await Task.sleep(for: duration)
-        return !isRetired
     }
     
     // MARK: - Current position accessors
@@ -318,28 +313,92 @@ actor RouteOperator {
         }
     }
     
-    // MARK: - Route start sequence
+    // MARK: - Timers
     
-    // In-progress start sequence - runs in its own task so its delays do not block event processing
-    private var startSequenceTask: Task<Void, Never>? = nil
+    // Work that takes time: done in its own task so it does not hold up event processing
+    private enum TimedWork: Equatable {
+        case delay(Duration)
+        case startFunctions                                 // The train's start functions (e.g. sounds)
+        case routeEndSteps(wait: Duration?)                 // Any segment wait, the stop functions, then a short pause
+    }
     
-    // Execute the train's start functions (e.g. sounds) in order, waiting for each
-    // function's delay before the next, then move off
-    private func runStartSequence() async {
-        defer { startSequenceTask = nil }
-        
-        do {
+    // The timer the operator has running, if any. When its work is done it publishes .didEndTimer, which
+    // the layout manager passes back to handleTimerEnded, so the event it then posts, and any error, are
+    // processed like any other layout event. A stop all cancels it
+    private struct RouteTimer {
+        let id: UUID
+        let work: TimedWork
+        let event: RouteEvent                               // Posted when the work is done
+        var task: Task<Void, Never>? = nil
+        var failure: (any Error)? = nil
+    }
+    private var timer: RouteTimer? = nil
+    
+    // Start the work, posting the event once it is done
+    private func startTimer(_ work: TimedWork, then event: RouteEvent) {
+        if let timer {
+            log.warning("\(rd): Starting timer for \(work) while \(timer.work) is running: cancelling it")
+            timer.task?.cancel()
+        }
+        let id = UUID()
+        timer = RouteTimer(id: id, work: work, event: event)
+        timer?.task = Task {
+            var failure: (any Error)? = nil
+            do {
+                try await self.run(work)
+            } catch is CancellationError {
+                return              // Cancelled by a stop all: nothing more to do
+            } catch {
+                failure = error
+            }
+            await self.timerDone(id, failure: failure)
+        }
+    }
+    
+    private func run(_ work: TimedWork) async throws {
+        switch work {
+        case .delay(let duration):
+            try await Task.sleep(for: duration)
+            
+        case .startFunctions:
+            // In order, waiting for each function's delay before the next
             for startFunction in train.startFunctions {
                 log.verbose("\(rd): Start function \(startFunction.function) for train \(train.id)")
                 try await runFunction(startFunction.function, delay: startFunction.delay, latching: startFunction.latching)
             }
             
-            // Start sequence complete: sensor events are processed from here on
-            guard !isRetired else { return }
-            try await dispatch(.startSequenceDone)
-        } catch is CancellationError {
-            // Route was cancelled during the start sequence: nothing to do
+        case .routeEndSteps(let wait):
+            if let wait {
+                try await Task.sleep(for: wait)
+            }
+            // The train's stop functions (e.g. sounds, light off) in order, waiting for each function's delay
+            for stopFunction in train.stopFunctions {
+                log.verbose("\(rd): Stop function \(stopFunction.function) for train \(train.id)")
+                try await runFunction(stopFunction.function, delay: stopFunction.delay, latching: stopFunction.latching)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+    
+    // The timer's work is done: hand it to the layout manager's event processing
+    private func timerDone(_ id: UUID, failure: (any Error)?) async {
+        guard !isRetired, timer?.id == id else { return }
+        timer?.task = nil
+        timer?.failure = failure
+        await LayoutEventHub.shared.publish(.didEndTimer(train, id))
+    }
+    
+    // A timer has ended (from the layout manager): post its event, or throw the error its work failed with.
+    // A route that fails to start (its start functions or first path item) goes to the error state, which
+    // the route request reports
+    func handleTimerEnded(_ id: UUID) async throws {
+        guard !isRetired, let endedTimer = timer, endedTimer.id == id else { return }   // Cancelled or superseded
+        timer = nil
+        do {
+            if let failure = endedTimer.failure { throw failure }
+            try await dispatch(endedTimer.event)
         } catch {
+            guard endedTimer.work == .startFunctions else { throw error }
             log.error("\(rd): Route start failed: \(error)")
             setPhase(.error(error as? TrainError ?? .applicationError("Route start failed: \(error)")))
         }
@@ -424,7 +483,7 @@ actor RouteOperator {
     // MARK: - Route events
 
     // Something that has happened to the route: from a sensor, the layout or the operator's own steps
-    private enum RouteEvent {
+    private enum RouteEvent: Equatable {
         case start                                          // Run the route: start sequence, then move off
         case startSequenceDone                              // Start functions finished
         case frontEnteredToBlock(Sensor)                    // Front at the start of the front item's toBlock
@@ -433,17 +492,18 @@ actor RouteOperator {
         case frontAtFromBlockEnd(Sensor, PathItem)          // Front at the end of the front item's fromBlock
         case rearEnteredToBlock(Sensor, PathItem)           // Rear at the start of the rear item's toBlock: its fromBlock is clear
         case rearEnteredEndBlock(Sensor)                    // Rear at the start of the end block, stopping on entry: train wholly in it
+        case stopDelayDone(Sensor)                          // Run on past the sensor the stop was made at by its stop delay
         case segmentWaitDone                                // Stopped at a segment end for its wait time
-        case routeFinished                                  // Stopped at the route end, blocks freed, stop functions run, session released
+        case routeEndStepsDone                              // Stopped at the route end, blocks freed, waited, stop functions run
+        case routeFinished                                  // Session released
         case resourceFreed(TrackResource)                   // A track resource another train held is free
     }
 
-    // A step the operator takes. The steps a transition returns are taken in turn; one that waits ends
-    // the sequence if the operator was retired meanwhile
+    // A step the operator takes. The steps a transition returns are taken in turn; anything that takes time
+    // is done by a timer, which posts an event when it is done
     private enum RouteAction {
         case occupyStartBlock(Block)                        // Start block occupied in the route's initial direction
         case setInitialDirectionAndStop                     // Train set to the route's initial direction and stopped
-        case runStartSequence                               // Start functions in their own task, then .startSequenceDone
         case occupyToBlock(PathItem)                        // fromBlock vacating, toBlock occupied, crossing any loop closure
         case markVacating(Block, BlockDirection)
         case vacate(Block)                                  // Rear has left the block: free it and its direction lock
@@ -451,12 +511,10 @@ actor RouteOperator {
                                                             // or running to the route end
         case retryWaitingItem(PathItem, isAwaited: Bool)    // Work the waiting item out again, resume if it can be reserved
         case setSpeed(Block)
-        case runOnAndStop(Sensor, stoppedPhase: Phase)      // Run on past the sensor by its stop delay, then stop
         case stopTrain
         case publishTrainState(TrainRuntimeState)
         case freeBlocks(except: Block)                      // Free every other block the train holds
-        case wait(Duration)
-        case runStopFunctions
+        case startTimer(TimedWork, then: RouteEvent)        // Do the work in its own task, then post the event
         case releaseSession
         case publishRouteEnded
         case post(RouteEvent)                               // Process a further event
@@ -465,7 +523,7 @@ actor RouteOperator {
     // Process a route event: move to the phase the table gives and take its actions
     private func dispatch(_ event: RouteEvent) async throws {
         for action in try transition(event) {
-            guard try await perform(action) else { return }
+            try await perform(action)
         }
     }
 
@@ -480,7 +538,8 @@ actor RouteOperator {
             guard phase.routeState.isInactive else { return [] }
             guard let startBlock else { throw TrainError.noStartBlockForRoute(route.id) }
             setPhase(.starting)
-            return [.occupyStartBlock(startBlock), .setInitialDirectionAndStop, .runStartSequence]
+            return [.occupyStartBlock(startBlock), .setInitialDirectionAndStop,
+                    .startTimer(.startFunctions, then: .startSequenceDone)]
 
         case .startSequenceDone:
             guard phase == .starting else { return [] }
@@ -515,11 +574,36 @@ actor RouteOperator {
         case .rearEnteredEndBlock(let sensor):
             return stopTransition(at: sensor, byRear: true, isEndOfBlock: false)
 
+        case .stopDelayDone(let sensor):
+            guard case .stopping(_, let endsRoute) = phase else { return [] }
+            if endsRoute {
+                // Stop, go idle in the block and free the train's other blocks, then wait, run the stop
+                // functions and release the session
+                setPhase(.finishing)
+                let stopBlock = sensor.location.block
+                let wait = currentSegment.waitTime.map { Duration.seconds($0.timeInterval) }
+                return [.stopTrain, .publishTrainState(.idle(stopBlock)), .freeBlocks(except: stopBlock),
+                        .startTimer(.routeEndSteps(wait: wait), then: .routeEndStepsDone)]
+            }
+            // Stop for the segment's wait time, then move on
+            setPhase(.stoppedAtSensor(sensor))
+            var actions: [RouteAction] = [.stopTrain, .publishTrainState(.stoppedAtSensor(sensor))]
+            if let waitTime = currentSegment.waitTime {
+                actions.append(.startTimer(.delay(.seconds(waitTime.timeInterval)), then: .segmentWaitDone))
+            } else {
+                actions.append(.post(.segmentWaitDone))
+            }
+            return actions
+            
         case .segmentWaitDone:
             guard case .stoppedAtSensor = phase else { return [] }
             log.verbose("Timer ends for \(train)")
             return [.advanceFront]      // Starting with a request for the next track resource
-
+            
+        case .routeEndStepsDone:
+            guard phase == .finishing else { return [] }
+            return [.releaseSession, .post(.routeFinished)]
+            
         case .routeFinished:
             guard phase == .finishing else { return [] }
             setPhase(.ended)
@@ -568,30 +652,18 @@ actor RouteOperator {
 
         switch phase {
         case .approachingStop(_, _, endsRoute: true), .runningToEnd:
-            // The last block of the route: any sensor in it ends the route. Stop, go idle in the block,
-            // free the train's other blocks, wait, run the stop functions and release the session
+            // The last block of the route: any sensor in it ends the route
             setPhase(.stopping(sensor, endsRoute: true))
-            let stopBlock = sensor.location.block
-            var actions: [RouteAction] = [.runOnAndStop(sensor, stoppedPhase: .finishing),
-                                          .publishTrainState(.idle(stopBlock)),
-                                          .freeBlocks(except: stopBlock)]
-            if let waitTime = currentSegment.waitTime {
-                actions.append(.wait(.seconds(waitTime.timeInterval)))
-            }
-            actions += [.runStopFunctions, .wait(.milliseconds(100)), .releaseSession, .post(.routeFinished)]
-            return actions
+            return runOn(past: sensor, stoppingAt: sensor)
 
         case .stopping(_, endsRoute: true), .finishing:
             log.verbose("\(rd): Already stopping, ignoring sensor \(sensor)")
             return []
 
-        case .approachingStop(let stopSensor, let waitTime, endsRoute: false) where sensor == stopSensor || isLongTrainStop:
-            // Stop at this sensor for the segment's wait time, then move on
+        case .approachingStop(let stopSensor, _, endsRoute: false) where sensor == stopSensor || isLongTrainStop:
+            // Stop at this sensor for the segment's wait time
             setPhase(.stopping(stopSensor, endsRoute: false))
-            return [.runOnAndStop(stopSensor, stoppedPhase: .stoppedAtSensor(sensor)),
-                    .publishTrainState(.stoppedAtSensor(sensor)),
-                    .wait(.seconds(waitTime.timeInterval)),
-                    .post(.segmentWaitDone)]
+            return runOn(past: stopSensor, stoppingAt: sensor)
 
         case .stopping(let stopSensor, endsRoute: false) where sensor == stopSensor || isLongTrainStop:
             log.verbose("\(rd): Already stopping, ignoring sensor \(sensor)")
@@ -601,11 +673,19 @@ actor RouteOperator {
             return []
         }
     }
+    
+    // Let the train run on past the stop sensor by its stop delay, then stop it (.stopDelayDone) at the sensor
+    // the stop was made at
+    private func runOn(past stopSensor: Sensor, stoppingAt sensor: Sensor) -> [RouteAction] {
+        let delay = stopDelay(sensor: stopSensor)
+        guard delay > 0 else { return [.post(.stopDelayDone(sensor))] }
+        return [.startTimer(.delay(.seconds(delay)), then: .stopDelayDone(sensor))]
+    }
 
     // MARK: - Actions
 
-    // Take an action: false if the operator was retired while it waited, ending the sequence
-    private func perform(_ action: RouteAction) async throws -> Bool {
+    // Take an action
+    private func perform(_ action: RouteAction) async throws {
         switch action {
         case .occupyStartBlock(let block):
             try await stateService.setStateForBlock(block, newState: .occupied(train, route.initialDirection))
@@ -613,12 +693,6 @@ actor RouteOperator {
         case .setInitialDirectionAndStop:
             try await trainController.setTrainDirection(train, direction: route.initialDirection)
             try await trainController.setSpeedforTrain(train, speed: .stop)
-
-        case .runStartSequence:
-            // In its own task so that the delays between start functions do not block event processing
-            startSequenceTask = Task {
-                await self.runStartSequence()
-            }
 
         case .occupyToBlock(let item):
             try await stateService.setStateForBlock(item.fromBlock, newState: .vacating(train, item.fromDirection))
@@ -644,14 +718,6 @@ actor RouteOperator {
         case .setSpeed(let block):
             try await setTrainSpeed(inBlock: block)
 
-        case .runOnAndStop(let sensor, let stoppedPhase):
-            let delay = stopDelay(sensor: sensor)
-            if delay > 0 {
-                guard try await pause(for: .seconds(delay)) else { return false }
-            }
-            setPhase(stoppedPhase)
-            try await stopTrain()
-
         case .stopTrain:
             try await stopTrain()
 
@@ -669,16 +735,8 @@ actor RouteOperator {
             // rear sensor event (a short train, or a .single sensor tripped by both ends) must not free them again
             rearItems.removeAll()
 
-        case .wait(let duration):
-            return try await pause(for: duration)
-
-        case .runStopFunctions:
-            // The train's stop functions (e.g. sounds, light off) in order, waiting for each function's delay
-            for stopFunction in train.stopFunctions {
-                log.verbose("\(rd): Stop function \(stopFunction.function) for train \(train.id)")
-                try await runFunction(stopFunction.function, delay: stopFunction.delay, latching: stopFunction.latching)
-                guard !isRetired else { return false }
-            }
+        case .startTimer(let work, let event):
+            startTimer(work, then: event)
 
         case .releaseSession:
             try await trainController.releaseSession(for: train)
@@ -689,7 +747,6 @@ actor RouteOperator {
         case .post(let event):
             try await dispatch(event)
         }
-        return true
     }
     
     // Return the delay before stopping for the train at this sensor

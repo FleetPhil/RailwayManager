@@ -379,9 +379,8 @@ actor LayoutManager {
         case .didSetSensor(let sensorAddress, let sensorOrientation):
             try await sensorSet(sensorAddress, orientation: sensorOrientation)
             
-        case .didEndTimer:
-            // Currently unused
-            log.error("Unexpected end timer event")
+        case .didEndTimer(let train, let timer):
+            try await routeOperator(for: train).handleTimerEnded(timer)
             
         case .didPushButton(let button):
             try await buttonPushed(button)
