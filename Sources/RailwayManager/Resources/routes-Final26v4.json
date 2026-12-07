@@ -6,9 +6,34 @@
                 { "toBlock": "A", "direction": "forward", "waitTime": "halt" },
                 { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
             ]
+        },
+        {
+            "id": 5,
+            "segments": [
+                { "toBlock": "H", "direction": "forward" },
+                { "toBlock": "K", "direction": "forward" },
+                { "toBlock": "L", "direction": "forward" },
+                { "toBlock": "M", "direction": "forward" },
+                { "toBlock": "P", "direction": "forward" },
+                { "toBlock": "N", "direction": "forward" },
+                { "toBlock": "L", "direction": "forward" },
+                { "toBlock": "Q", "direction": "forward" },
+                { "toBlock": "P", "direction": "forward" },
+                { "toBlock": "K", "direction": "forward" },
+                { "toBlock": "F", "direction": "forward" },
+                { "toBlock": "C", "direction": "forward" },
+                { "toBlock": "D", "direction": "forward" },
+                { "toBlock": "A", "direction": "forward" },
+                { "toBlock": "B", "direction": "forward" },
+                { "toBlock": "G", "direction": "forward" },
+                { "toBlock": "H", "direction": "forward" },
+                { "toBlock": "E", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
+            ]
         }
     ],
     "routines": [
-        { "name": "r4", "routes": [4], "repeat": 1, "interval": 30 }
+        { "name": "r4", "routes": [4], "repeat": 1, "interval": 30 },
+        { "name": "allblocks", "routes": [5] }
     ]
 }
