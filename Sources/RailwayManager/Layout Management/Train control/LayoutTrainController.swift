@@ -11,6 +11,7 @@ actor LayoutTrainController {
     private(set) var trainFacing: [Train: BlockDirection] = [:]
     
     private var isHalted = false      // Only stop commands are passed on once set
+    private var stallWarnings: [Train: String] = [:]    // Trains whose route has a stall warning, and its text
 
     init() {
     }
@@ -159,7 +160,15 @@ actor LayoutTrainController {
         
         trainStates[train] = state
         
-        try await MQTTManager.shared.sendTrainState(train: train, state: state)
+        try await MQTTManager.shared.sendTrainState(train: train, state: state, warning: stallWarnings[train])
+    }
+
+    // Set or clear (nil) the train's stall warning, republishing its state with it
+    func setStallWarning(_ train: Train, _ text: String?) async throws {
+        guard stallWarnings[train] != text else { return }
+        stallWarnings[train] = text
+        guard let state = trainStates[train] else { return }
+        try await MQTTManager.shared.sendTrainState(train: train, state: state, warning: text)
     }
     
     // Send a keep-alive to every active session, best effort: a failure for one

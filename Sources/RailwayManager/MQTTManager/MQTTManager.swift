@@ -273,11 +273,13 @@ actor MQTTManager: Sendable {
         }
     }
 
-    func sendTrainState(train: Train, state: TrainRuntimeState) throws {
+    // The train's state, with any warning (e.g. a stall) as the additional information
+    func sendTrainState(train: Train, state: TrainRuntimeState, warning: String? = nil) throws {
         do {
             let state = LayoutItemState(itemType: .train,
                                         itemID: "\(train.id)",
                                         itemState: state.description,
+                                        additionalInformation: warning,
                                         currentBlock: state.lastKnownBlock?.id)
             let payload = try String(decoding: JSONEncoder().encode(state), as: UTF8.self)
             

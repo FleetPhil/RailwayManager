@@ -46,6 +46,9 @@ actor LayoutManager {
     
     // Pending delayed shutdown - cancelled if a route starts during the delay
     private var shutdownTask: Task<Void, Never>? = nil
+
+    // The amber LED is on: a route is in the warning state (a stalled train)
+    private var isWarningLEDOn = false
     
     // MARK: Init
     init(layout: Layout, trains: TrainRoster) async throws {
@@ -139,6 +142,19 @@ actor LayoutManager {
         }
     }
     
+    // The amber LED shows whether any route is in the warning state (a stalled train)
+    private func updateWarningLED() async {
+        var isWarning = false
+        for routeOperator in routeOperators.values where await routeOperator.routeState == .warning {
+            isWarning = true
+            break
+        }
+        guard isWarning != isWarningLEDOn else { return }
+        isWarningLEDOn = isWarning
+        log.info("Warning LED \(isWarning ? "on: a train has stalled" : "off")")
+        Led.setState(isWarning ? .on : .off, forColour: .amber)
+    }
+
     // Abandon every route, for a stop all or before shutting down. The operators are kept, so that a late
     // sensor from one of their trains is ignored, until each train is given a new route
     private func abandonRoutes() async {
@@ -355,6 +371,7 @@ actor LayoutManager {
         Led.setState(.off, forColour: .green)
 
         await trainController.stopAllTrains()
+        await updateWarningLED()
 
         layoutState = .dormant
         shutdownTask = nil
@@ -378,20 +395,27 @@ actor LayoutManager {
             
         case .didSetSensor(let sensorAddress, let sensorOrientation):
             try await sensorSet(sensorAddress, orientation: sensorOrientation)
+            await updateWarningLED()        // Entering a new block clears a stall
             
         case .didEndTimer(let train, let timer):
             try await routeOperator(for: train).handleTimerEnded(timer)
+
+        case .didDetectStall(let train, let watch):
+            try await routeOperator(for: train).handleStallTimeout(watch)
+            await updateWarningLED()
             
         case .didPushButton(let button):
             try await buttonPushed(button)
             
         case .didEndRoute(let train):
             try await routeEnded(train)
+            await updateWarningLED()
             
         // Stop trains and reset track state
         case .stopAllTrainsResetTrack:
             await abandonRoutes()       // First, so no route can move a train once it is stopped
             await trainController.stopAllTrains()
+            await updateWarningLED()
             try await resetTrackState()
             
         // A lost broker can't be used to stop the trains, so a train state that can't be published is

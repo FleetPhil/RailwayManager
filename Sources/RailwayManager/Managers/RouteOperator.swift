@@ -13,6 +13,7 @@ enum RouteState: Equatable {
     case active
     case ending
     case ended
+    case warning            // Active or ending, but the train has stalled: commanded to move, no new block for a while
     case error(TrainError)
     
     var isInactive: Bool {
@@ -100,11 +101,7 @@ actor RouteOperator {
     }
 
     private var phase: Phase = .dormant {
-        didSet {
-            if routeState != oldValue.routeState {
-                log.info("\(rd): Route state now \(routeState)")
-            }
-        }
+        didSet { logRouteStateChange() }
     }
 
     // Change the phase, unless the operator has been retired
@@ -113,8 +110,34 @@ actor RouteOperator {
         phase = newPhase
     }
 
-    // Operator State
-    var routeState: RouteState { phase.routeState }
+    // Operator State: the phase's, or a warning while the train is stalled
+    var routeState: RouteState {
+        let state = phase.routeState
+        if isStalled && (state == .active || state == .ending) { return .warning }
+        return state
+    }
+
+    // The route state last logged, so each change is logged once, whether from the phase or a stall
+    private var loggedRouteState: RouteState = .dormant
+
+    private func logRouteStateChange() {
+        guard routeState != loggedRouteState else { return }
+        loggedRouteState = routeState
+        log.info("\(rd): Route state now \(routeState)")
+    }
+
+    // Stall warning: the train has been commanded to move but has not entered a new block within this time
+    static let stallWarningTime: Duration = .seconds(60)
+
+    // The watch for a stall: started when the train is commanded to move and restarted as it enters each block,
+    // cancelled when it stops. When it runs out it publishes .didDetectStall, which the layout manager passes
+    // back to handleStallTimeout
+    private var stallWatch: (id: UUID, task: Task<Void, Never>)? = nil
+
+    // The train is stalled: the route is in the warning state until the train enters a new block
+    private var isStalled = false {
+        didSet { logRouteStateChange() }
+    }
 
     // Train state
     private var lastCommandedTrainSpeed: TrainSpeed = .stop
@@ -153,11 +176,12 @@ actor RouteOperator {
     
     // Abandon the route for good (stop all): any timer is cancelled and later events are ignored, as the
     // train may since have been stopped, moved or given a route by a new operator
-    func retire() {
+    func retire() async {
         isRetired = true
         timer?.task?.cancel()
         timer = nil
         phase = .dormant
+        await clearStall()
     }
     
     // MARK: - Current position accessors
@@ -195,6 +219,8 @@ actor RouteOperator {
         try await setTrainState(.idle(startBlock))
         try await stateService.setStateForBlock(startBlock, newState: .occupied(train, route.initialDirection))
         
+        await clearStall()
+
         // The first path item is worked out at route start
         frontSegmentIndex = 0
         frontItem = nil
@@ -268,6 +294,9 @@ actor RouteOperator {
                 return
             }
             log.info("Train speed is \(newSpeed) \(trainDirection) (was \(lastCommandedTrainSpeed))")
+            if lastCommandedTrainSpeed == .stop {
+                startStallWatch()       // Moving off: the time in the block counts from now
+            }
             lastCommandedTrainSpeed = newSpeed
             
             try await trainController.setSpeedforTrain(train, speed: lastCommandedTrainSpeed, delay: delay)
@@ -280,6 +309,7 @@ actor RouteOperator {
 
         // Record the stop so the next speed calculation always sends a fresh command
         lastCommandedTrainSpeed = .stop
+        cancelStallWatch()          // Stopped: the time in the block no longer counts
         try await trainController.setSpeedforTrain(train, speed: .stop)
     }
 
@@ -404,6 +434,64 @@ actor RouteOperator {
         }
     }
     
+    // MARK: - Stall warning
+
+    // Start the stall watch afresh: the train is moving off, or has entered a new block
+    private func startStallWatch() {
+        cancelStallWatch()
+        let id = UUID()
+        let task = Task {
+            do {
+                try await Task.sleep(for: Self.stallWarningTime)
+            } catch {
+                return              // Cancelled: the train stopped or moved on
+            }
+            await self.stallWatchDone(id)
+        }
+        stallWatch = (id, task)
+    }
+
+    private func cancelStallWatch() {
+        stallWatch?.task.cancel()
+        stallWatch = nil
+    }
+
+    private func stallWatchDone(_ id: UUID) async {
+        guard !isRetired, stallWatch?.id == id else { return }
+        await LayoutEventHub.shared.publish(.didDetectStall(train, id))
+    }
+
+    // The stall watch has run out (from the layout manager): the train is still commanded to move but has not
+    // entered a new block. Warn, leaving the train commanded to move, so it carries on once it gets going again
+    func handleStallTimeout(_ id: UUID) async throws {
+        guard !isRetired, let watch = stallWatch, watch.id == id else { return }   // Cancelled or restarted
+        stallWatch = nil
+        guard phase.isTrainMoving, !isStalled else { return }
+        isStalled = true
+        let block = try? await trainController.trainState(train).lastKnownBlock
+        let seconds = Int(Self.stallWarningTime.components.seconds)
+        let text = "Stalled: no new block for \(seconds) s" + (block.map { " (in block \($0))" } ?? "")
+        log.warning("\(rd): Train \(train) has not entered a new block for \(seconds) s"
+                    + (block.map { " (in block \($0))" } ?? "") + ": stall warning")
+        try await trainController.setStallWarning(train, text)
+    }
+
+    // Stop watching for a stall and clear any warning
+    private func clearStall() async {
+        cancelStallWatch()
+        guard isStalled else { return }
+        isStalled = false
+        try? await trainController.setStallWarning(train, nil)
+    }
+
+    // The front has entered a new block: the train is moving, so clear any warning and time the new block
+    private func enteredNewBlock() async throws {
+        await clearStall()
+        if phase.isTrainMoving {
+            startStallWatch()
+        }
+    }
+
     // MARK: - Start route processing
     
     // Process the track event and execute route commands if able based on the layout state
@@ -512,6 +600,7 @@ actor RouteOperator {
         case retryWaitingItem(PathItem, isAwaited: Bool)    // Work the waiting item out again, resume if it can be reserved
         case setSpeed(Block)
         case stopTrain
+        case enteredNewBlock                                // Front in a new block: clear any stall, time the new block
         case publishTrainState(TrainRuntimeState)
         case freeBlocks(except: Block)                      // Free every other block the train holds
         case startTimer(TimedWork, then: RouteEvent)        // Do the work in its own task, then post the event
@@ -551,14 +640,14 @@ actor RouteOperator {
             guard let frontItem, phase.isRunningRoute else { return [] }
             // The train stops in the block if it is the end of the segment and the segment has a wait time
             guard frontItem.toBlock == frontItemEndBlock, let waitTime = currentSegment.waitTime else {
-                return [.occupyToBlock(frontItem), .advanceFront]
+                return [.enteredNewBlock, .occupyToBlock(frontItem), .advanceFront]
             }
             guard !phase.hasArrivedToStop else {
                 log.verbose("\(rd): Already arrived in block \(frontItem.toBlock), ignoring repeated sensor")
                 return []
             }
             setPhase(.arriving)
-            return [.occupyToBlock(frontItem), .post(.arrivedToStop(frontItem, waitTime))]
+            return [.enteredNewBlock, .occupyToBlock(frontItem), .post(.arrivedToStop(frontItem, waitTime))]
 
         case .arrivedToStop(let item, let waitTime):
             guard phase == .arriving else { return [] }
@@ -727,6 +816,9 @@ actor RouteOperator {
         case .stopTrain:
             try await stopTrain()
 
+        case .enteredNewBlock:
+            try await enteredNewBlock()
+
         case .publishTrainState(let state):
             try await setTrainState(state)
 
@@ -748,6 +840,7 @@ actor RouteOperator {
             try await trainController.releaseSession(for: train)
 
         case .publishRouteEnded:
+            await clearStall()
             await LayoutEventHub.shared.publish(.didEndRoute(train))
 
         case .post(let event):
@@ -1015,7 +1108,7 @@ actor RouteOperator {
         case .dormant, .ended:
             return          // Never run, or finished: the route starts where the train is
             
-        case .starting, .active:          // Unexpected
+        case .starting, .active, .warning:          // Unexpected
             throw TrainError.invalidRoute("\(rd): \(route): Run route \(route.id) but already in running state")
         case .error:
             throw TrainError.invalidRoute("\(rd): \(route): Attempt to run route in error state")

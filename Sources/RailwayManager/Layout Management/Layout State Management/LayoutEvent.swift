@@ -48,6 +48,7 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
     // Route events
     case didStartRoute(Train)
     case didEndTimer(Train, UUID)          // A route operator's timer has ended: train, timer id
+    case didDetectStall(Train, UUID)       // A route operator's stall watch has run out: train, watch id
     
     // Shared events
     case didFreeResource(TrackResource)
@@ -80,6 +81,8 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
             return "did free resource \(resource)"
         case .didEndTimer(let train, let timer):
             return "timer \(timer) ended for train \(train)"
+        case .didDetectStall(let train, _):
+            return "stall detected for train \(train)"
         case .didStartRoute(let route):
             return "did start route \(route)"
         case .didEndRoute(let route):
@@ -104,6 +107,7 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
         case .didEndRoute:                true
 
         case .didEndTimer:                  true
+        case .didDetectStall:               true
         case .didFreeResource:              true
         case .didSetSensor:                 true
         case .didUnsetSensor:               false
