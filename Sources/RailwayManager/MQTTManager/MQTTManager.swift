@@ -50,6 +50,16 @@ actor MQTTManager: Sendable {
         var address: Int        // DCC address
         var length: Int         // cm
     }
+
+    // Payload for a train's departure topic: the route a routine will next run the train on, and when.
+    // Published retained before each of the routine's routes; cleared (empty payload) when the routine ends
+    struct TrainDeparture: Codable {
+        var trainID: Int
+        var routine: String
+        var routeID: Int
+        var departAt: Int       // Unix time, seconds
+        var segments: [RouteParams.SegmentParams]
+    }
     
     private var client: MQTTClient? = nil
     private var mqttState: MQTTState = .idle
@@ -167,7 +177,7 @@ actor MQTTManager: Sendable {
         guard GlobalOptions.noMQTT == false, let client else { return }
         
         let prefix = topic + stateTopic + "/"
-        let filters = [prefix + "block/+", prefix + "train/+"]
+        let filters = [prefix + "block/+", prefix + "train/+", prefix + "departure/+"]
         
         let collector = TopicCollector()
         let listener = client.createPublishListener()
@@ -230,6 +240,39 @@ actor MQTTManager: Sendable {
         }
     }
     
+    // Publish when a routine will next run the train and on which route, retained on state/departure/<id>
+    func sendTrainDeparture(train: Train, routine: String, route: Route, departAt: Date) {
+        let departure = TrainDeparture(
+            trainID: train.id,
+            routine: routine,
+            routeID: route.id,
+            departAt: Int(departAt.timeIntervalSince1970.rounded()),
+            segments: route.segments.map {
+                RouteParams.SegmentParams(toBlock: $0.toBlock.id, direction: $0.direction,
+                                          waitTime: $0.waitTime, stopAt: $0.stopAt)
+            })
+        do {
+            let payload = try String(decoding: JSONEncoder().encode(departure), as: UTF8.self)
+            if GlobalOptions.noMQTT {
+                log.debug("Payload: \(payload)")
+            } else {
+                enqueue(payload, to: [(departureTopic(trainID: train.id), true)], describing: "train \(train.id) departure")
+            }
+        } catch {
+            handleJSONError(error)
+        }
+    }
+
+    // Clear the train's retained departure: it has no routine running
+    func clearTrainDeparture(train: Train) {
+        guard GlobalOptions.noMQTT == false else { return }
+        enqueue("", to: [(departureTopic(trainID: train.id), true)], describing: "train \(train.id) departure")
+    }
+
+    private func departureTopic(trainID: Int) -> String {
+        topic + stateTopic + "/departure/\(trainID)"
+    }
+
     // An item's state goes on the state topic and, retained, on its own subtopic (state/<kind>/<id>)
     // so a viewer that connects later can read the latest state of every item.
     // A retained message is kept per topic, so the shared state topic cannot be retained itself.
