@@ -239,7 +239,7 @@ class Final26v4: Layout, @unchecked Sendable {
             Sensor(id: 30, address: 30, location: .end(block("Q"), 10)),
 
         ]
-        initialTrainBlocks = [1: block("J"), 2: block("E")]
+        initialTrainBlocks = [1: block("A"), 2: block("E")]
         
         // Parallel platforms: a train may stop in either
         alternativeEndBlocks = [
