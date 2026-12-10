@@ -14,10 +14,17 @@ import IOKit.usb
 
 // MARK: Serial port discovery
 extension CBUSManager {
-    private static let cbusVendorID = 0x04D8       // Microchip Technology
-    private static let cbusProductID = 0xF80C      // CANUSB4
+    // USB vendor and product IDs of the supported CBUS interfaces
+    private static let cbusUSBIDs: [(vendorID: Int, productID: Int)] = [
+        (0x04D8, 0xF80C),       // MERG CANUSB4 (Microchip Technology)
+        (0x303A, 0x1001),       // ESP32-C3 CANUSB Module (Espressif USB serial/JTAG)
+    ]
     
-    // Find the USB serial device matching the CBUS interface's vendor and product IDs,
+    private static func isCBUSInterface(vendorID: Int, productID: Int) -> Bool {
+        cbusUSBIDs.contains { $0.vendorID == vendorID && $0.productID == productID }
+    }
+    
+    // Find the USB serial device matching a CBUS interface's vendor and product IDs,
     // returning its device path (/dev/cu.* on macOS, /dev/tty* on Linux) or nil
     func findCBUSSerialPortName() -> String? {
         #if os(macOS)
@@ -37,8 +44,7 @@ extension CBUSManager {
             guard
                 let vendorID = IORegistryEntrySearchCFProperty(service, kIOServicePlane, kUSBVendorID as CFString, kCFAllocatorDefault, searchOptions) as? Int,
                 let productID = IORegistryEntrySearchCFProperty(service, kIOServicePlane, kUSBProductID as CFString, kCFAllocatorDefault, searchOptions) as? Int,
-                vendorID == Self.cbusVendorID,
-                productID == Self.cbusProductID
+                Self.isCBUSInterface(vendorID: vendorID, productID: productID)
             else { continue }
             
             if let portName = IORegistryEntryCreateCFProperty(service, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
@@ -65,8 +71,8 @@ extension CBUSManager {
             
             while devicePath.path.count > 1 {       // Stop at the filesystem root
                 if let vendorID = hexFileValue(devicePath.appendingPathComponent("idVendor")) {
-                    if vendorID == Self.cbusVendorID,
-                       hexFileValue(devicePath.appendingPathComponent("idProduct")) == Self.cbusProductID {
+                    if let productID = hexFileValue(devicePath.appendingPathComponent("idProduct")),
+                       Self.isCBUSInterface(vendorID: vendorID, productID: productID) {
                         return "/dev/\(ttyName)"
                     }
                     break       // Reached a USB device directory but the IDs don't match
