@@ -59,11 +59,7 @@ struct CBUSMessage {
     static func fromData(_ m: [UInt8]) -> Self? {
         
         // Extract the OpCode if found
-        guard let opCode = OpCode(rawValue: m[0]) else {
-//            let logItem = LogItem(direction: .receive, message: CBUSMessage(opCode: .UNK))
-//            CBUSLog.shared.addItem(logItem)
-            return nil
-        }
+        guard let opCode = OpCode(rawValue: m[0]) else { return nil }
         
         // Generate a CBUS Message from the OpCode and data bytes
         var cbm: CBUSMessage {

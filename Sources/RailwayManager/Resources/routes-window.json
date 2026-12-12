@@ -3,12 +3,19 @@
         {
             "id": 1,
             "segments": [
-                { "toBlock": "B", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "B", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "C", "direction": "forward", "waitTime": "station" }
+            ]
+        },
+        {
+            "id": 2,
+            "segments": [
+                { "toBlock": "B", "direction": "reverse", "waitTime": "halt" },
                 { "toBlock": "A", "direction": "reverse", "waitTime": "station" }
             ]
         }
     ],
     "routines": [
-        { "name": "window", "routes": [1], "repeat": 0, "interval": 300 }
+        { "name": "window", "routes": [1, 2], "repeat": 0, "interval": 300 }
     ]
 }
