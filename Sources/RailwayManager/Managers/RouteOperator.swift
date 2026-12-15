@@ -1085,7 +1085,7 @@ actor RouteOperator {
     // The train has exited the toBlock on the rear path item
     private func processVacatedBlock(_ block: Block) async throws {
         // Already vacant (freed by another path, e.g. the end of the route): just move the rear on
-        if try await stateService.blockIsVacant(block) {
+        if await stateService.blockIsVacant(block) {
             log.debug("\(rd): Block \(block) already vacant when the rear left it")
             rearItems.removeFirst()
             return

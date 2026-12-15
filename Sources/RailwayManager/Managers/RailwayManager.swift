@@ -124,7 +124,7 @@ struct RailwayManager: ParsableCommand {
 
                     // State is not retained, so tell viewers every train is idle (location unknown) until a route starts
                     for train in trains.trains {
-                        try await MQTTManager.shared.sendTrainState(train: train, state: .idle(nil))
+                        try MQTTManager.shared.sendTrainState(train: train, state: .idle(nil))
                     }
                     
                     // Start CBUS

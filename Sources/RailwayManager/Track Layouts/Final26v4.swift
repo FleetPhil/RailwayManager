@@ -239,13 +239,23 @@ class Final26v4: Layout, @unchecked Sendable {
             Sensor(id: 30, address: 162, location: .end(block("Q"), 10)),
 
         ]
-        initialTrainBlocks = [1: block("A"), 2: block("E")]
+        initialTrainBlocks = [1: block("J"), 2: block("E")]
         
         // Parallel platforms: a train may stop in either
         alternativeEndBlocks = [
             block("A"): [block("E")],
             block("E"): [block("K")],
             block("K"): [block("N")],
+        ]
+        
+        // Stations
+        stations = [
+            Station(name: "Zürich HB", platforms: [1: block("A"), 2: block("E")]),
+            Station(name: "Hardbrücke", platforms: [1: block("K"), 2: block("N")]),
+            Station(name: "Geneva", platforms: [1: block("C"), 2: block("G")]),
+            Station(name: "Bern", platforms: [1: block("J")]),
+            Station(name: "Zermatt", platforms: [1: block("M")]),
+            Station(name: "St. Moritz", platforms: [1: block("Q")]),
         ]
 
         buildLayout()
