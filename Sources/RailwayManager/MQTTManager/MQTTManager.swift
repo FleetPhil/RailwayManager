@@ -545,8 +545,13 @@ extension MQTTManager {
         var branch: ConnectionTopology?
     }
 
+    struct StationTopology: Codable {
+        var platforms: [String : String]   // Platform number -> block id (the number as a string, so it encodes as a JSON object)
+    }
+
     struct StateTopology: Codable {
         var layoutName: String
+        var stationTopologies: [String : StationTopology]   // Keyed by station name
         var blockTopologies: [String : BlockTopology]
         var signalLocations: [ Int : String ]
         var points: [ Int ]
@@ -577,7 +582,12 @@ extension MQTTManager {
                                             branch: ConnectionTopology(connection: next.connections[.splitBranch]))
         })
 
+        let stationTopologies: [ String : StationTopology ] = from.stations.reduce(into: [:], { result, next in
+            result[next.name] = StationTopology(platforms: Dictionary(uniqueKeysWithValues: next.platforms.map({ (String($0.number), $0.block.id) })))
+        })
+
         return StateTopology(layoutName: from.name,
+                             stationTopologies: stationTopologies,
                              blockTopologies: blockTopologies,
                              signalLocations: signalLocations,
                              points: from.points.map(\.id),

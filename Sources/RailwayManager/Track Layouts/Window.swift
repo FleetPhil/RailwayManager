@@ -40,6 +40,11 @@ class Window: Layout, @unchecked Sendable {
             Sensor(id: 2, address: 201, location: .single(block("C"))),
             Sensor(id: 3, address: 203, location: .single(block("B"))),
         ]
+        stations = [
+            Station(name: "Sth Warnborough", platforms: [1: block("A")]),
+            Station(name: "Odiham", platforms: [1: block("B")]),
+            Station(name: "Hook", platforms: [1: block("C")]),
+        ]
         initialTrainBlocks = [3: block("A")]
 
         buildLayout()

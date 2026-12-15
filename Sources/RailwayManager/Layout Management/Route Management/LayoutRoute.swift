@@ -290,6 +290,27 @@ extension Layout {
             }
         }
         
+        // Stations: unique names, at least one platform, platform numbers unique within a station,
+        // known blocks, and a block in at most one platform
+        if let duplicate = Dictionary(grouping: stations, by: \.name).first(where: { $0.value.count > 1 }) {
+            throw TrainError.layoutError("Station name \(duplicate.key) is used more than once")
+        }
+        var platformOfBlock: [Block: String] = [:]
+        for station in stations {
+            if station.platforms.isEmpty {
+                throw TrainError.layoutError("Station \(station.name) has no platforms")
+            }
+            for platform in station.platforms {
+                if blocks.contains(platform.block) == false {
+                    throw TrainError.layoutError("Station \(station.name) platform \(platform.number) is in unknown block \(platform.block.id)")
+                }
+                if let other = platformOfBlock[platform.block] {
+                    throw TrainError.layoutError("Block \(platform.block.id) is in more than one platform: \(other) and \(station.name) platform \(platform.number)")
+                }
+                platformOfBlock[platform.block] = "\(station.name) platform \(platform.number)"
+            }
+        }
+
         for sensor in self.sensors {
             switch sensor.location {
             case    .start(let sensorBlock, _),

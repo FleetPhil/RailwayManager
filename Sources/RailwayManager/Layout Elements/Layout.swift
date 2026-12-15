@@ -17,7 +17,8 @@ class Layout: @unchecked Sendable  {
     nonisolated(unsafe) var sensors: [Sensor] = []
     nonisolated(unsafe) var signals: [Signal] = []
     nonisolated(unsafe) var lights: [Light] = []
-    
+    nonisolated(unsafe) var stations: [Station] = []
+
     // Where trains start: train id -> block, each train placed (its block occupied) at startup
     nonisolated(unsafe) var initialTrainBlocks: [Int: Block] = [:]
     
