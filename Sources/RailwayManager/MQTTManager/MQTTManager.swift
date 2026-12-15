@@ -362,6 +362,7 @@ actor MQTTManager: Sendable {
         do {
             if directionLocks.isEmpty == false {
                 let lockString: String = "Locks: ".appending(directionLocks.map({ "\($0.id)" } ).joined(separator: ","))
+                if additionalInformation.isEmpty == false { additionalInformation.append(", ") }
                 additionalInformation.append(lockString)
             }
             
