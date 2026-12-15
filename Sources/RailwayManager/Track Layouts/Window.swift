@@ -36,7 +36,7 @@ class Window: Layout, @unchecked Sendable {
 
         // Sensor location start/end relative to the forward direction
         sensors = [
-            Sensor(id: 1, address: 202, location: .single(block("A"))),
+            Sensor(id: 1, address: 204, location: .single(block("A"))),
             Sensor(id: 2, address: 201, location: .single(block("C"))),
             Sensor(id: 3, address: 203, location: .single(block("B"))),
         ]
