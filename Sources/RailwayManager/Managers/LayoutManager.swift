@@ -209,17 +209,26 @@ actor LayoutManager {
         log.info("Train \(train.id) placed in block \(block)")
     }
 
+    // The block the train was last known to be in, nil if not known
+    func trainBlock(_ train: Train) async -> Block? {
+        try? await trainController.trainState(train).lastKnownBlock
+    }
+
     func runRoute(route: Route, train: Train) async throws {
-        // The route starts from the block the train is in
-        guard let startBlock = try? await trainController.trainState(train).lastKnownBlock else {
+        // The train must be in the route's start block
+        guard let trainBlock = await trainBlock(train) else {
             throw TrainError.invalidRoute("Route \(route.id): position of train \(train.id) not known; place it with tb")
         }
+        guard trainBlock == route.startBlock else {
+            throw TrainError.invalidRoute("Route \(route.id) starts from \(route.startBlock) but train \(train.id) is in \(trainBlock)")
+        }
+        let startBlock = route.startBlock
         
         // Throws if there are no segments or a segment has no path from where it starts
-        try route.validate(from: startBlock, in: layout)
+        try route.validate(in: layout)
         
         // Reject a route that takes the train round a loop too short for it
-        try route.checkLoopLengths(for: train, from: startBlock, in: layout)
+        try route.checkLoopLengths(for: train, in: layout)
         
         // Reuse the train's route operator if it has one (it must not be running a route), otherwise create one
         let routeOperator: RouteOperator

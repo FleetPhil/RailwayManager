@@ -494,6 +494,7 @@ extension MQTTManager {
         var command: RouteCommand
         var routeID: Int
         var trainID: Int
+        var startBlock: String?                     // The block the train must be in; where it is if nil
         var initialDCCDirection: DCCDirection?     // Keep the train's current facing if nil
         var segments: [SegmentParams]
     }

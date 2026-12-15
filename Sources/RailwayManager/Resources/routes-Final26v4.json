@@ -2,6 +2,7 @@
     "routes": [
         {
             "id": 4,
+            "startBlock": "J",
             "segments": [
                 { "toBlock": "A", "direction": "forward", "waitTime": "halt" },
                 { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
@@ -9,6 +10,7 @@
         },
         {
             "id": 5,
+            "startBlock": "J",
             "segments": [
                 { "toBlock": "H", "direction": "forward" },
                 { "toBlock": "K", "direction": "forward" },

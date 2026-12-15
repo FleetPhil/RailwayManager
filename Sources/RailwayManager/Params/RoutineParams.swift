@@ -8,9 +8,11 @@
 import Foundation
 
 // A route in the routes file. Segments have the same fields as in an MQTT route request.
-// In JSON, initialDCCDirection is optional: {"id": 1, "segments": [{"toBlock": "B", "direction": "forward"}]}
+// In JSON, startBlock is required and initialDCCDirection optional:
+// {"id": 1, "startBlock": "A", "segments": [{"toBlock": "B", "direction": "forward"}]}
 struct RouteDefinition: Codable, Sendable {
     var id: Int
+    var startBlock: String                      // The block the train must be in to run the route
     var initialDCCDirection: DCCDirection?      // Keep the train's current facing if nil
     var segments: [MQTTManager.RouteParams.SegmentParams]
 }
@@ -92,8 +94,8 @@ extension RoutineBook {
 
 // MARK: Validation
 extension RoutineBook {
-    // Route ids must be unique, every block in the layout, and each segment after the first must have a path
-    // from where the one before ends. The first segment starts where the train is, so is checked when run
+    // Route ids must be unique, every block in the layout, and each segment must have a path from where
+    // the one before ends (the first from the start block). Points are checked when the route is run
     private static func makeRoutes(_ definitions: [RouteDefinition], layout: Layout) throws -> [Int: Route] {
         var routes: [Int: Route] = [:]
         for definition in definitions {
@@ -104,6 +106,10 @@ extension RoutineBook {
             guard definition.segments.isEmpty == false else {
                 throw TrainError.routineFileError("\(name) has no segments")
             }
+            guard layout.hasBlock(definition.startBlock) else {
+                throw TrainError.routineFileError("\(name): unknown start block \(definition.startBlock)")
+            }
+            let startBlock = layout.block(definition.startBlock)
 
             let segments = try definition.segments.map { try $0.segment(in: layout, routeID: definition.id) }
             for segment in segments {
@@ -111,21 +117,23 @@ extension RoutineBook {
                     throw TrainError.routineFileError("\(name): wait times must not be negative")
                 }
             }
-            for (previous, segment) in zip(segments, segments.dropFirst()) {
+            let route = Route(id: definition.id, startBlock: startBlock, segments: segments, initialDCCDirection: definition.initialDCCDirection)
+            for (fromBlock, segment) in zip(route.segmentStartBlocks, segments) {
                 do {
-                    _ = try segment.nominalPath(from: previous.toBlock, in: layout)
+                    _ = try segment.nominalPath(from: fromBlock, in: layout)
                 } catch {
-                    throw TrainError.routineFileError("\(name): no path from \(previous.toBlock) \(segment.direction) to \(segment.toBlock): \(error)")
+                    throw TrainError.routineFileError("\(name): no path from \(fromBlock) \(segment.direction) to \(segment.toBlock): \(error)")
                 }
             }
 
-            routes[definition.id] = Route(id: definition.id, segments: segments, initialDCCDirection: definition.initialDCCDirection)
+            routes[definition.id] = route
         }
         return routes
     }
 
     // Names must be unique and usable in -routine <name>:<trainID>; every route listed must be defined;
-    // repeat and interval must not be negative
+    // repeat and interval must not be negative; each route must start in the block the one before ends in,
+    // and for a routine that runs more than once, the first must start where the last ends
     private static func makeRoutines(_ params: [RoutineParams], routes: [Int: Route]) throws -> [String: Routine] {
         var routines: [String: Routine] = [:]
         for routine in params {
@@ -149,6 +157,13 @@ extension RoutineBook {
             let interval = routine.interval ?? 0
             guard repeatCount >= 0, interval >= 0 else {
                 throw TrainError.routineFileError("\(name): repeat and interval must not be negative")
+            }
+            var linked = Array(zip(routineRoutes, routineRoutes.dropFirst()))
+            if repeatCount != 1, let first = routineRoutes.first, let last = routineRoutes.last {
+                linked.append((last, first))
+            }
+            for (previous, next) in linked where previous.endBlock != next.startBlock {
+                throw TrainError.routineFileError("\(name): route \(next.id) starts from \(next.startBlock) but route \(previous.id) before it ends in \(previous.endBlock)")
             }
             routines[routine.name] = Routine(name: routine.name, routes: routineRoutes, repeatCount: repeatCount, interval: interval)
         }

@@ -322,9 +322,23 @@ struct RailwayManager: ParsableCommand {
         
         let segments = try routeParams.segments.map { try $0.segment(in: layout, routeID: routeParams.routeID) }
         
-        let route = Route(id: routeParams.routeID, segments: segments, initialDCCDirection: routeParams.initialDCCDirection)
+        // A request with no start block runs from where the train is
+        let startBlock: Block
+        if let startBlockID = routeParams.startBlock {
+            guard layout.hasBlock(startBlockID) else {
+                throw TrainError.invalidPath("Unknown start block \(startBlockID) in route \(routeParams.routeID)")
+            }
+            startBlock = layout.block(startBlockID)
+        } else {
+            guard let trainBlock = await layoutManager.trainBlock(train) else {
+                throw TrainError.invalidRoute("Route \(routeParams.routeID): position of train \(train.id) not known; place it with tb")
+            }
+            startBlock = trainBlock
+        }
         
-        // The route is validated when it is run, from where the train is
+        let route = Route(id: routeParams.routeID, startBlock: startBlock, segments: segments, initialDCCDirection: routeParams.initialDCCDirection)
+        
+        // The route is validated when it is run, which rejects it if the train is not in its start block
         log.verbose("Route is: \(route.path)")
         
         try await layoutManager.runRoute(route: route, train: train)
