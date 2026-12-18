@@ -1,6 +1,28 @@
 {
     "routes": [
         {
+            "id": 1,
+            "startBlock": "A",
+            "segments": [
+                { "toBlock": "C", "direction": "forward" },
+                { "toBlock": "A", "direction": "forward" },
+                { "toBlock": "G", "direction": "forward" },
+                { "toBlock": "E", "direction": "forward" },
+                { "toBlock": "C", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "A", "direction": "forward" },
+                { "toBlock": "K", "direction": "forward" },
+                { "toBlock": "A", "direction": "forward", "waitTime": "station" }
+            ]
+        },
+        {
+            "id": 6,
+            "startBlock": "E",
+            "segments": [
+                { "toBlock": "G", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "E", "direction": "forward" },
+            ]
+        },
+        {
             "id": 2,
             "startBlock": "J",
             "segments": [
@@ -56,6 +78,8 @@
         }
     ],
     "routines": [
+        { "name": "outer", "routes": [1] },
+        { "name": "inner", "routes": [6] },
         { "name": "r4", "routes": [4], "repeat": 1, "interval": 30 },
         { "name": "allblocks", "routes": [5] },
         { "name": "fastJJ", "routes": [2, 3] }
