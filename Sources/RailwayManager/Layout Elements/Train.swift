@@ -61,6 +61,7 @@ struct Train: Sendable, CustomStringConvertible {
     let speeds: TrainSpeeds
     let startFunctions: [TrainStartFunction]
     let stopFunctions: [TrainStopFunction]
+    let initialBlocks: [String: String]     // Layout name -> id of the block the train starts in
     
     let trainFrontSensorOrientation: SensorEventOrientation = .north
     let trainRearSensorOrientation: SensorEventOrientation = .south
@@ -72,6 +73,7 @@ struct Train: Sendable, CustomStringConvertible {
         self.speeds = trainParams.speeds
         self.startFunctions = trainParams.startFunctions.filter(\.enabled)
         self.stopFunctions = trainParams.stopFunctions.filter(\.enabled)
+        self.initialBlocks = trainParams.initialBlocks
         
         self.hardware = CBUSHardwareTrain(id: trainParams.id, address: trainParams.address)
     }

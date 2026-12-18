@@ -435,20 +435,21 @@ extension Layout {
         log.info("Layout \(type(of: self)) is valid")
     }
     
-    // Check the initial train positions: every train is in the roster, every block in the layout,
-    // and no block is the start for two trains
-    func checkInitialTrainBlocks(_ roster: TrainRoster) throws {
-        for (trainID, block) in initialTrainBlocks.sorted(by: { $0.key < $1.key }) {
-            guard roster.train(id: trainID) != nil else {
-                throw TrainError.layoutError("Initial position given for unknown train \(trainID)")
+    // The starting block of each train that has one for this layout (the roster's initialBlocks, keyed by
+    // layout name). Every block must be in the layout and no block the start for two trains
+    func initialTrainBlocks(_ roster: TrainRoster) throws -> [Int: Block] {
+        var result: [Int: Block] = [:]
+        for train in roster.trains.sorted(by: { $0.id < $1.id }) {
+            guard let blockID = train.initialBlocks[name] else { continue }
+            guard let block = blocks.first(where: { $0.id == blockID }) else {
+                throw TrainError.layoutError("Train \(train.id) starts in unknown block \(blockID)")
             }
-            guard blocks.contains(block) else {
-                throw TrainError.layoutError("Train \(trainID) starts in unknown block \(block.id)")
-            }
+            result[train.id] = block
         }
-        for (block, entries) in Dictionary(grouping: initialTrainBlocks, by: { $0.value }) where entries.count > 1 {
+        for (block, entries) in Dictionary(grouping: result, by: { $0.value }) where entries.count > 1 {
             throw TrainError.layoutError("Trains \(entries.map(\.key).sorted()) all start in block \(block.id)")
         }
+        return result
     }
 }
 

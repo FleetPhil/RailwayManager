@@ -248,9 +248,10 @@ struct RailwayManager: ParsableCommand {
     }
     
     static func createLayoutManager(layout: Layout, trains: TrainRoster) async throws -> LayoutManager {
+        let initialTrainBlocks: [Int: Block]
         do {
             try layout.layoutIsValid()
-            try layout.checkInitialTrainBlocks(trains)
+            initialTrainBlocks = try layout.initialTrainBlocks(trains)
         } catch {
             print(error)
             throw TrainError.layoutError("Unable to initialise layout")
@@ -259,7 +260,7 @@ struct RailwayManager: ParsableCommand {
         let layoutManager = try await LayoutManager(layout: layout, trains: trains)
         
         // Put the trains in their starting blocks (checked above)
-        for (trainID, block) in layout.initialTrainBlocks.sorted(by: { $0.key < $1.key }) {
+        for (trainID, block) in initialTrainBlocks.sorted(by: { $0.key < $1.key }) {
             if let train = trains.train(id: trainID) {
                 try await layoutManager.placeTrain(train, in: block)
             }

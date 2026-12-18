@@ -92,9 +92,10 @@ struct TrainParams: Codable, Identifiable, Equatable, Sendable {
     
     var startFunctions: [TrainStartFunction] = []       // Run in order at the start of a route (e.g. sounds)
     var stopFunctions: [TrainStopFunction] = []         // Run in order at the end of a route (e.g. sounds)
+    var initialBlocks: [String: String] = [:]           // Where the train starts: layout name -> block id
 }
 
-// startFunctions and stopFunctions are optional in JSON
+// startFunctions, stopFunctions and initialBlocks are optional in JSON
 extension TrainParams {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -105,6 +106,7 @@ extension TrainParams {
         speeds = try container.decode(TrainSpeeds.self, forKey: .speeds)
         startFunctions = try container.decodeIfPresent([TrainStartFunction].self, forKey: .startFunctions) ?? []
         stopFunctions = try container.decodeIfPresent([TrainStopFunction].self, forKey: .stopFunctions) ?? []
+        initialBlocks = try container.decodeIfPresent([String: String].self, forKey: .initialBlocks) ?? [:]
     }
 }
 

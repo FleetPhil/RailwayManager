@@ -45,7 +45,6 @@ class Window: Layout, @unchecked Sendable {
             Station(name: "Odiham", platforms: [1: block("B")]),
             Station(name: "Hook", platforms: [1: block("C")]),
         ]
-        initialTrainBlocks = [3: block("A")]
 
         buildLayout()
     }

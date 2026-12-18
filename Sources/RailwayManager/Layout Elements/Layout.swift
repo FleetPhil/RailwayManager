@@ -19,9 +19,6 @@ class Layout: @unchecked Sendable  {
     nonisolated(unsafe) var lights: [Light] = []
     nonisolated(unsafe) var stations: [Station] = []
 
-    // Where trains start: train id -> block, each train placed (its block occupied) at startup
-    nonisolated(unsafe) var initialTrainBlocks: [Int: Block] = [:]
-    
     // Blocks a train sent to a block may stop in instead if that block is held by another train:
     // block -> alternatives in order of preference. One way only: [B: [A]] lets A stand in for B, not B for A
     nonisolated(unsafe) var alternativeEndBlocks: [Block: [Block]] = [:]

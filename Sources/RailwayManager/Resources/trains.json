@@ -4,6 +4,7 @@
         "name": "SBB Re430",
         "address": 20,
         "length": 70,
+        "initialBlocks": { "Final26v4": "J", "TestLoop2": "S1" },
         "speeds": {
             "slow":   { "power": 40, "speed": 6 },
             "normal": { "power": 50, "speed": 15 },
@@ -24,6 +25,7 @@
         "name": "Bernina",
         "address": 22,
         "length": 26,
+        "initialBlocks": { "Final26v4": "A" },
         "speeds": {
             "slow":   { "power": 25, "speed": 12 },
             "normal": { "power": 40, "speed": 20 },
@@ -35,6 +37,7 @@
         "name": "Tram",
         "address": 4,
         "length": 10,
+        "initialBlocks": { "Window": "A" },
         "speeds": {
             "slow":   { "power": 30, "speed": 12 },
             "normal": { "power": 45, "speed": 20 },
