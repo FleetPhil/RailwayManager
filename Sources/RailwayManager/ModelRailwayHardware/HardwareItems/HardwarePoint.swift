@@ -145,7 +145,7 @@ final class CBUSHardwarePoint: HardwarePoint, Sendable, CustomStringConvertible 
             if isReversed { return (direction == .splitStraight ? OpCode.ASON : .ASOF) }
             else { return (direction == .splitStraight ? OpCode.ASOF : .ASON) }
         }
-        try await CBUSManager.shared.sendCBUSMessage(CBUSMessage(opCode: opCode, device: id))
+        try await CBUSManager.shared.sendCBUSMessage(CBUSMessage(opCode: opCode, device: address))
     }
     
     func resetPoint(_ id: Int, toDirection: PointDirection) async throws {
