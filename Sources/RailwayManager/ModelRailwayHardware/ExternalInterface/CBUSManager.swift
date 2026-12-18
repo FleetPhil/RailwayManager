@@ -53,6 +53,12 @@ actor CBUSManager: Sendable {
     private(set) var maxSSet: [ Int : Int] = [:]            // Min max set value for each sensor
     private(set) var minNReadings: [ Int : Int ] = [:]      // Min N readings
     private(set) var minSReadings: [ Int : Int ] = [:]      // Min S readings
+    
+    private let setThresholdN = 1200        // Min value to set N sensor
+    private let setThresholdS = 800         // Max value to set S sensor
+    private let setMarginalValueN = 1300    // Marginal value warning threshold N
+    private let setMarginalValueS = 700     // Marginal value warning threshold S
+
 
     private init() { }
     
@@ -437,21 +443,28 @@ extension CBUSManager {
             let max = Int(message[6]) * 10
             let min = Int(message[7]) * 10
             
-            if max > 1200 {         // N set
+            if max > setThresholdN {         // N set
                 if readings < minNReadings[deviceID, default: 1000] { minNReadings[deviceID] = readings }
                 if max < minNSet[deviceID, default: 2000] {         // Lowest max for this device
                     minNSet[deviceID] = max
                 }
-            } else if min < 900 {                // S set
+                
+                // Publish warning if the max value was marginal
+                if max < setMarginalValueN {
+                    log.warning("Marginal N value for sensor \(deviceID) is \(max)")
+                }
+                
+            } else if min < setThresholdS {                // S set
                 if readings < minSReadings[deviceID, default: 1000] { minSReadings[deviceID] = readings }
                 if min > maxSSet[deviceID, default: 0] {
                     maxSSet[deviceID] = min
                 }
+                
+                // Publish warning if the min value was marginal
+                if min > setMarginalValueS {
+                    log.warning("Marginal S value for sensor \(deviceID) is \(min)")
+                }
             }
-            
-//            var s: String = "Sensor \(deviceID) unset: "
-//            s.append(" \(Int(message[5])) readings, max: \(max), min: \(min)")
-//            log.debug(s)
             
             return .didUnsetSensor(deviceID, min < 1000 ? .south : .north)
             
@@ -466,11 +479,11 @@ extension CBUSManager {
 
 extension CBUSManager {
     func printSensorStats() {
-        log.debug("Sensor N Min set stats")
+        log.debug("Sensor N minimum set values: #readings, min set value")
         minNSet.keys.sorted().forEach({ address in
             log.debug("\(address): \(minNReadings[address]!), \(minNSet[address]!)")
         })
-        log.debug("Sensor S Max set stats")
+        log.debug("Sensor S maximum set values: #readings, max set value")
         maxSSet.keys.sorted().forEach({ address in
             log.debug("\(address): \(minSReadings[address]!), \(maxSSet[address]!)")
         })
