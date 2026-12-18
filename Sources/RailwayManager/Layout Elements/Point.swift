@@ -61,6 +61,21 @@ enum BranchOrientation: String, Codable {
     }
 }
 
+// Define the addressing mode for this turnout
+// CBUS: uses CBUS motor & turnout module
+// DCC: uses DCC address on the track
+enum AddressType: CustomStringConvertible, Codable {
+    case CBUSAddress
+    case DCCAddress
+    
+    var description: String {
+        switch self {
+        case .CBUSAddress:  "CBUS address"
+        case .DCCAddress:   "DCC address"
+        }
+    }
+}
+
 struct PointSetting: Equatable, Hashable, CustomStringConvertible {
     var point: Point
     var direction: PointDirection
@@ -92,6 +107,7 @@ final class Point: @unchecked Sendable, CustomStringConvertible {
 
     init(id: Int,
          address: Int,
+         addressType: AddressType,
          connections: [ PointDirection : PointConnection] = [:],
          orientation: BranchOrientation,
          defaultPosition: PointDirection? = nil,
@@ -99,7 +115,14 @@ final class Point: @unchecked Sendable, CustomStringConvertible {
     )  {
         self.id = id
         self.address = address
-        self.hardware = DCCHardwarePoint(id: id, defaultPosition: defaultPosition, address: address, isReversed: reversedConnection)
+        self.hardware = {
+            switch addressType {
+            case .CBUSAddress:
+                CBUSHardwarePoint(id: id, defaultPosition: defaultPosition, address: address, isReversed: reversedConnection)
+            case .DCCAddress:
+                DCCHardwarePoint(id: id, defaultPosition: defaultPosition, address: address, isReversed: reversedConnection)
+            }
+        }()
         self.branchOrientation = orientation
         self.connections = connections
         self.defaultPosition = defaultPosition

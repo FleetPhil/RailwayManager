@@ -31,25 +31,25 @@ class Final26v4: Layout, @unchecked Sendable {
             Block(id: "Q"),
         ]
         points = [
-            Point(id: 1, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 2, address: 0, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 3, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 4, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 5, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 6, address: 0, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 7, address: 0, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 8, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 9, address: 0, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 10, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 11, address: 0, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 12, address: 0, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 13, address: 0, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 1, address: 74, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 2, address: 59, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 3, address: 72, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 4, address: 73, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 5, address: 58, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 6, address: 51, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight, reversedConnection: true),
+            Point(id: 7, address: 56, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 8, address: 71, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 9, address: 0, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 10, address: 0, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 11, address: 50, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 12, address: 57, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 13, address: 53, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight, reversedConnection: true),
 
             // Crossover
-            Point(id: 21, address: 21, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 22, address: 21, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 23, address: 21, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 24, address: 21, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 21, address: 75, addressType: .CBUSAddress, orientation: .right, defaultPosition: .splitStraight),
+            Point(id: 22, address: 75, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 23, address: 75, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 24, address: 75, addressType: .CBUSAddress, orientation: .right, defaultPosition: .splitStraight),
         ]
         
         // The crossover's four points share one accessory address (set it on all four when known) and switch together

@@ -39,8 +39,8 @@ class TestLoop2: Layout, @unchecked Sendable {
             Block(id: "C", length: 60),
         ]
         points = [
-            Point(id: 1, address: 1, orientation: .left),
-            Point(id: 2, address: 2, orientation: .left),
+            Point(id: 1, address: 1, addressType: .DCCAddress, orientation: .left),
+            Point(id: 2, address: 2, addressType: .DCCAddress, orientation: .left),
         ]
 
         point(1).setConnection(from: .single, to: .block(block("A")))
