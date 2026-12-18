@@ -17,8 +17,8 @@ actor LayoutTrainController {
     }
 
     func activateSession(_ session: Int, forAddress address: Int) async {
-        guard let train = await dccSessionStore.train(forAddress: address) else {
-            log.debug("DCC: Can't activate session: no train for address \(address)")
+        guard let train = await dccSessionStore.pendingTrain(forAddress: address) else {
+            log.debug("DCC: Ignored session \(session) for address \(address): no train waiting for a session")
             return
         }
         await dccSessionStore.setActive(train, session: session)
@@ -29,11 +29,60 @@ actor LayoutTrainController {
         trainStates[train] = .idle(trainStates[train]?.lastKnownBlock)
     }
     
-    func stealSession(address: Int) async throws  {
-        log.verbose("DCC: Steal: sending GLOC for train address \(address)")
-        try await CBUSManager.shared.stealSession(address: address)
+    // The address is held by another session (ERR 2 to our RLOC): take it over with GLOC. If that is
+    // refused, the train has no session
+    private func stealSession(for train: Train) async throws {
+        log.info("DCC: Address \(train.address) is taken: sending GLOC to steal it for train \(train)")
+        await dccSessionStore.setStealing(train)
+        try await CBUSManager.shared.stealSession(address: train.address)
+    }
+    
+    // A DCC error (ERR) from the command station. The bus is shared, so most of them are for other cabs:
+    // only act on those for a train of ours waiting for a session, or for one of our sessions
+    func handleDCCError(code: Int, data1: Int, data2: Int) async throws {
+        // Codes 1, 2 (and 3 in reply to GLOC) give the loco address, with bits 6 and 7 of AddrH set for a long address
+        let address = (data1 & 0x3F) << 8 | data2
+        let pendingTrain = await dccSessionStore.pendingTrain(forAddress: address)
         
-        
+        switch code {
+        case 1:         // Loco stack full
+            guard let train = pendingTrain else { return }
+            log.error("DCC: Loco stack full: no session for train \(train)")
+            await dccSessionStore.setDormant(train)
+            
+        case 2:         // Loco address taken, or, in reply to GLOC, steal not allowed
+            guard let train = pendingTrain else { return }
+            if await dccSessionStore.state(for: train) == .stealing {
+                log.error("DCC: Steal refused for train \(train): no session")
+                await dccSessionStore.setDormant(train)
+            } else {
+                try await stealSession(for: train)
+            }
+            
+        case 3:         // Session not present: on one of our sessions (session id first, second byte zero), or the reply to GLOC
+            if data2 == 0, let train = await dccSessionStore.train(forSession: data1) {
+                await cancelSession(of: train, session: data1, reason: "no session")
+            } else if let train = pendingTrain {
+                log.error("DCC: No session to steal for train \(train)")
+                await dccSessionStore.setDormant(train)
+            }
+            
+        case 8:         // Session cancelled: another cab is stealing it. An ERR 8 while waiting for our own PLOC is for
+                        // the other cab's session, so matches no train of ours
+            if let train = await dccSessionStore.train(forSession: data1) {
+                await cancelSession(of: train, session: data1, reason: "cancelled, stolen by another cab")
+            }
+            
+        default:
+            log.warning("DCC: Ignored error \(code) (data \(data1), \(data2))")
+        }
+    }
+    
+    // The command station no longer holds the session: stop using it. The train's next command fails
+    // with noDCCSession, which takes the layout to the error state
+    private func cancelSession(of train: Train, session: Int, reason: String) async {
+        log.error("DCC: Session \(session) for train \(train) \(reason)")
+        await dccSessionStore.setDormant(train)
     }
 
 
@@ -63,7 +112,8 @@ actor LayoutTrainController {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         var activeSession = await dccSessionStore.session(for: train)
         while activeSession == nil {
-            guard ContinuousClock.now < deadline else {
+            // Refused or cancelled: no session is coming
+            guard await dccSessionStore.state(for: train) != .dormant, ContinuousClock.now < deadline else {
                 throw TrainError.noDCCSession(train.id)
             }
             try await Task.sleep(for: .milliseconds(200))

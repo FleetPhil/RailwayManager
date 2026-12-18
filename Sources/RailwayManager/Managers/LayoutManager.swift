@@ -436,8 +436,8 @@ actor LayoutManager {
         case .didGetSession(session: let session, address: let address):
             await trainController.activateSession(session, forAddress: address)
             
-        case .sessionAllocated(address: let address):
-            try await trainController.stealSession(address: address)
+        case .didReceiveDCCError(code: let code, data1: let data1, data2: let data2):
+            try await trainController.handleDCCError(code: code, data1: data1, data2: data2)
             
         default:        // Ignore
             break

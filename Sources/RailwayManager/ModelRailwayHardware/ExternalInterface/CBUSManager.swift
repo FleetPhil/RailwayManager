@@ -225,8 +225,8 @@ extension CBUSManager {
             case .KLOC:
                 return data + message.session!.hexStr
 
-            case .GLOC:     // Flags in dataBytes[0] set to 0x01 for steal. Expect PLOC in response
-                return data + message.address!.hexStr + message.dataBytes[0].hexStr
+            case .GLOC:     // <AddrH><AddrL><Flags>; flags in dataBytes[0] set to 0x01 for steal. Expect PLOC in response
+                return data + String(format: "%04X", message.address!) + message.dataBytes[0].hexStr
 
             case .DSPD:
                 var speedByte: UInt8 = UInt8 (message.speed!)
@@ -410,13 +410,8 @@ extension CBUSManager {
             
         case .ERR:
             guard hasBytes(4) else { return nil }
-            print("*** Received CBUS error \(message[3]) for address 0x\(String(format: "%02X", message[2]))")
-            switch message[3] {
-            case 2:         // Session in use
-                return .sessionAllocated(address: Int(message[2]))
-            default:
-                return nil
-            }
+            log.warning("Received CBUS error \(message[3]), data \(message[1]), \(message[2])")
+            return .didReceiveDCCError(code: Int(message[3]), data1: Int(message[1]), data2: Int(message[2]))
             
         case .ARST:
             return nil

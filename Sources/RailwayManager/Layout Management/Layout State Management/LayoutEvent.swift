@@ -58,7 +58,7 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
     
     // DCC Management
     case didGetSession(session: Int, address: Int)
-    case sessionAllocated(address: Int)
+    case didReceiveDCCError(code: Int, data1: Int, data2: Int)     // ERR from the command station
     
     // Layout Commands
     case stopAllTrainsResetTrack
@@ -90,8 +90,8 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
             
         case .didGetSession(let session, let address):
             return "did get session \(session) for address \(address)"
-        case .sessionAllocated(let address):
-            return "session already allocated for address \(address)"
+        case .didReceiveDCCError(let code, let data1, let data2):
+            return "DCC error \(code) (data \(data1), \(data2))"
             
         case .stopAllTrainsResetTrack:
             return "Stop all trains & reset track state"
@@ -118,7 +118,7 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
         case .didGetSession(_, _):          false
             
         case .stopAllTrainsResetTrack:      false
-        case .sessionAllocated:             false
+        case .didReceiveDCCError:           false
         case .didFailToPublishTrainState:   false
         }
     }
