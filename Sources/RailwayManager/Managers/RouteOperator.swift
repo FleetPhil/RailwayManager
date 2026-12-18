@@ -556,10 +556,17 @@ actor RouteOperator {
 
     // The rear of the train has set a sensor: turn it into route events by where it is on the rear item
     private func dispatchRearSensor(_ sensor: Sensor, isStartOfBlock: Bool) async throws {
-        guard let rearItem = rearItems.first else { return }     // Rear has cleared every item so far
-        if isStartOfBlock && sensor.block == rearItem.toBlock {
+        guard !rearItems.isEmpty else { return }     // Rear has cleared every item so far
+        if isStartOfBlock, let index = rearItems.firstIndex(where: { $0.toBlock == sensor.block }) {
+            // The rear can only reach a later item by passing the start of each earlier item's toBlock, so
+            // those sensors were missed: clear their items too, or the rear would never catch up
+            for missedItem in rearItems[..<index] {
+                let missedSensor = layout.sensorForBlock(missedItem.toBlock, atBlockStart: true, inDirection: missedItem.toDirection)
+                log.warning("\(rd): Rear sensor \(missedSensor.map { "\($0)" } ?? "at the start of block \(missedItem.toBlock)") missed for train \(train): clearing block \(missedItem.fromBlock) on sensor \(sensor)")
+                try await dispatch(.rearEnteredToBlock(sensor, missedItem))
+            }
             // There could be more than 1 vacating block, only vacate the one where the sensor is
-            try await dispatch(.rearEnteredToBlock(sensor, rearItem))
+            try await dispatch(.rearEnteredToBlock(sensor, rearItems[0]))
         }
 
         // The rear passing the start of the end block: the train is wholly in it
