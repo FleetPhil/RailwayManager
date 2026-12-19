@@ -21,21 +21,12 @@ actor LayoutEventHub {
     }
 }
 
-enum LayoutEventType {
-    case layout
-    case route
-}
-
 enum SensorEventOrientation: String, Codable, CustomStringConvertible {
     case north
     case south
     
     var description: String {
         return self == .north ? "N" : "S"
-    }
-    
-    var trainSensor: TrainSensor {
-        self == .north ? .front : .rear
     }
 }
 
@@ -99,39 +90,5 @@ enum LayoutEvent: CustomStringConvertible, Equatable, Sendable {
             return "failed to publish state of train \(train)"
         }
     }
-    
-    // True if event is relevant to route operators
-    var isRouteEvent: Bool {
-        switch self {
-        case .didStartRoute:              true
-        case .didEndRoute:                true
-
-        case .didEndTimer:                  true
-        case .didDetectStall:               true
-        case .didFreeResource:              true
-        case .didSetSensor:                 true
-        case .didUnsetSensor:               false
-            
-        case .didPushButton:                false
-        case .didOccupyBlock:               false
-            
-        case .didGetSession(_, _):          false
-            
-        case .stopAllTrainsResetTrack:      false
-        case .didReceiveDCCError:           false
-        case .didFailToPublishTrainState:   false
-        }
-    }
-    
-    // True if the event could have changed signals
-    var didChangeSignals: Bool {
-        switch self {
-        case .didOccupyBlock:               true
-        case .didFreeResource:              true
-        case .didSetSensor:                 true
-        default:                            false
-        }
-    }
-
 }
 

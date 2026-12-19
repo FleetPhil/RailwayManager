@@ -45,10 +45,6 @@ extension TrainSpeed {
 enum TrainSensor {
     case front
     case rear
-    
-    var oppositePosition: Self {
-        self == .front ? .rear : .front
-    }
 }
 
 struct Train: Sendable, CustomStringConvertible {

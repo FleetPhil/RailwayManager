@@ -16,14 +16,6 @@ public protocol HardwarePoint: Sendable {
     
     func setPoint(_ id: PointID, direction: PointDirection) async throws
     func resetPoint(_ id: PointID, toDirection direction: PointDirection) async throws
-    func setDefault(_ id: PointID) async throws
-}
-
-extension HardwarePoint {
-    public func setDefault(_ id: PointID) async throws {
-        guard let direction = defaultPosition else { return }
-        try await setPoint(id, direction: direction)
-    }
 }
 
 // MARK: DCC Point

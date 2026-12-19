@@ -215,7 +215,7 @@ The table (`transition(_:)` and `stopTransition`); any other event and phase is 
 - All signals in `Final26v4` have address 0 (not wired yet), and it has no block lengths, so `checkLoopLengths` can't check it.
 
 **Dead / legacy code**
-- `RailwayHardware.swift` (commented-out protocol), `CBUSHardwarePoint`, `CBUSManager.setPoint/resetPoint/setSignal(_:state:)`, `SignalCoordinator` instance (only statics used), `LayoutEvent.isRouteEvent/didChangeSignals`, `LayoutEventType`, `Queue`, async Sequence helpers, `PathItem.initialPathItemForBlock`, `TrainError.noLockToRelease` (never thrown), `TestTrack2`, `TramSplit`, SunCalc dependency.
+- `CBUSManager.setPoint/resetPoint/setSignal(_:state:)`, `SignalCoordinator` instance (only statics used), `TrainError.noLockToRelease` (never thrown), `TestTrack2`, `TramSplit`, SunCalc dependency.
 - `.swiftpm/xcode/ModelRailwayHardware/` held an older standalone copy of the hardware package, since merged into `Sources/ModelRailwayHardware/`. The folder is now empty, but the repo still tracks it as a submodule gitlink (mode 160000) with no `.gitmodules` entry, so `git submodule` commands fail. `git rm --cached .swiftpm/xcode/ModelRailwayHardware` removes the orphan entry.
 
 **Design observations**
@@ -230,7 +230,7 @@ The table (`transition(_:)` and `stopTransition`); any other event and phase is 
 - **New layout**: subclass `Layout`, fill `blocks`, `points` (+ `setConnection`), block exits (`setExit`), `signals`, `sensors`, optionally `alternativeEndBlocks` (and give trains an `initialBlocks` entry for the layout in `trains.json`), then call `buildLayout()`; add a case to `LayoutName` in `RailwayManager.swift` and select it with `-layout <name>`. Run to check `layoutIsValid()`.
 - **New train**: add an entry to the trains file (`~/.railwaymanager/trains.json`, or `Resources/trains.json` for the built-in roster, which needs a rebuild); see Roster in section 4.
 - **New route or routine**: edit the layout's routes file (`~/.railwaymanager/routes-<layout>.json`, or `Resources/routes-<layout>.json` for the built-in one, which needs a rebuild); see Routes file in section 4.
-- **New event**: add a case to `LayoutEvent` (+ `description`, `isRouteEvent`), publish via `LayoutEventHub.shared.publish`, handle in `LayoutManager.processEvent`.
+- **New event**: add a case to `LayoutEvent` (+ `description`), publish via `LayoutEventHub.shared.publish`, handle in `LayoutManager.processEvent`.
 - **New CBUS message**: add op code in `CBUSOpCodes.swift`, encoding in `CBUSManager.sendCBUSMessage`, decoding in `processReceivedMessage`.
 - **New MQTT command**: extend `RouteParams.RouteCommand` and the switch in `RailwayManager.monitorRouteRequests`.
 

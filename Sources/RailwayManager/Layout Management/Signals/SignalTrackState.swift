@@ -100,7 +100,6 @@ extension Signal {
     // with the travel direction in that block of a train passing the signal
     // (the signal's direction unless the route crosses a loop closure)
     func nextBlock(snapshot: LayoutTrackSnapshot) -> (block: Block, direction: BlockDirection)? {
-//        log.verbose("Checking next block for \(indication)")
         switch indication {
         case .block(let block):             // If a block follows the signal and the status is monitored return it
             let entryDirection = block.entryDirection(through: .block(location)) ?? direction

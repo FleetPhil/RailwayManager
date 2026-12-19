@@ -13,7 +13,6 @@ enum TrainError: Error, Equatable {
     case invalidSensor(Int)
     case invalidPath(String)
     case noStartBlockForRoute(Int)
-    case queueError(String)
     case invalidBlockStateChange(String)
     case applicationError(String)
     case noTrainForSetSensor(Int)
@@ -37,7 +36,6 @@ enum TrainError: Error, Equatable {
         case .invalidSensor:                true
         case .invalidPath:                  true
         case .noStartBlockForRoute:         true
-        case .queueError:                   true
         case .invalidBlockStateChange:      true
         case .applicationError:             true
         case .noTrainForSetSensor:          false
@@ -66,7 +64,6 @@ extension TrainError: CustomStringConvertible {
         case .invalidSensor(let address):               "Invalid sensor address \(address)"
         case .invalidPath(let message):                 "Invalid path: \(message)"
         case .noStartBlockForRoute(let routeID):        "No start block for route \(routeID)"
-        case .queueError(let message):                  "Queue error: \(message)"
         case .invalidBlockStateChange(let message):     "Invalid block state change: \(message)"
         case .applicationError(let message):            "Application error: \(message)"
         case .noTrainForSetSensor(let address):         "No train for set sensor \(address)"

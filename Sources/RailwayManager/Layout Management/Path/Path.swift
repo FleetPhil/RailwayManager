@@ -25,9 +25,4 @@ struct PathItem: Equatable, CustomStringConvertible, Sendable {
         let flip = toDirection == fromDirection ? "" : " \(fromDirection) -> \(toDirection)"
         return "\(fromBlock)-\(toBlock)\(flip): \(pointSettings.map({ $0 }))"
     }
-    
-    static func initialPathItemForBlock(_ block: Block, direction: BlockDirection) -> PathItem {
-        return PathItem(fromBlock: block, toBlock: block, fromDirection: direction, toDirection: direction,
-                        pointSettings: [])
-    }
 }

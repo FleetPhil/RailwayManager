@@ -78,7 +78,6 @@ extension Layout {
                      pointSettings: blockRoute.pointSettings)
         })
 
-//        log.verbose("Path is \(pathItems)")
         return Path(direction: direction, pathItems: pathItems)
     }
 

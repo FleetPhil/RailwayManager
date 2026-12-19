@@ -33,7 +33,6 @@ enum LEDColour: Int, CaseIterable, Equatable, Hashable {
     case red = 1
     case green = 2
     case blue = 3
-    case white = 4
     case amber = 5          // A train is in a warning state (e.g. stalled)
 }
 

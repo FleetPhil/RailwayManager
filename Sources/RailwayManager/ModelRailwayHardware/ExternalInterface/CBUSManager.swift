@@ -12,16 +12,12 @@ enum CBUSError: Error, Equatable, CustomStringConvertible {
     case CBUSUnreachable
     case UnrecognisedOpCode(String)
     case NotCBUSMessage(String)
-    case DecodeFailed(String)
-    case MissingField(String)
     
     var description: String {
         switch self {
         case .CBUSUnreachable:                  "CBUS Unreachable"
         case .UnrecognisedOpCode(let string):   "Unrecognised CBUS OpCode: \(string)"
         case .NotCBUSMessage(let string):       "Not CBUS message: \(string)"
-        case .DecodeFailed(let string):         "CBUS decode failed: \(string)"
-        case .MissingField(let string):         "Missing CBUS field: \(string)"
         }
     }
     
@@ -42,7 +38,6 @@ actor CBUSManager: Sendable {
     // Serial port can be overridden without rebuilding via an environment variable
     private var serialPort: SerialPort!
     
-    private var sessionMap: [ Int : Int] = [:]        // Address : Session
     
     // Delayed speed commands waiting to be sent, one per DCC session.
     // Any later command for the session cancels the pending one, so a delayed
@@ -398,7 +393,6 @@ extension CBUSManager {
                 address = Int(message[2])
             }
 
-            sessionMap[address] = session
             log.debug("Have DCC session \(session) for address \(address)")
             
             
@@ -501,7 +495,6 @@ extension Collection {
 extension StringProtocol {
     var byte: UInt8? { UInt8(self, radix: 16) }
     var hexaToBytes: [UInt8] { unfoldSubSequences(limitedTo: 2).compactMap(\.byte) }
-    var hexaToData: Data { .init(hexaToBytes) }
 }
 
 extension StringProtocol {
