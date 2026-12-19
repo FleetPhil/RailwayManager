@@ -169,7 +169,7 @@ class Final26v4: Layout, @unchecked Sendable {
             Signal(id: 8, address: 0, location: block("D"), indication: .point(point(2), .single), direction: .forward),
             Signal(id: 9, address: 0, location: block("E"), indication: .point(point(7), .single), direction: .reverse),
             Signal(id: 10, address: 0, location: block("E"), indication: .point(point(3), .single), direction: .forward),
-            Signal(id: 11, address: 0, location: block("F"), indication: .point(point(4), .single), direction: .reverse),
+            Signal(id: 11, address: 301, location: block("F"), indication: .point(point(4), .single), direction: .reverse),
             Signal(id: 12, address: 0, location: block("F"), indication: .point(point(23), .single), direction: .forward),
             Signal(id: 13, address: 0, location: block("G"), indication: .point(point(24), .single), direction: .reverse),
             Signal(id: 14, address: 0, location: block("G"), indication: .point(point(5), .splitStraight), direction: .forward),
