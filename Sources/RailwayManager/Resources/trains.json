@@ -4,7 +4,9 @@
         "name": "SBB Re430",
         "address": 20,
         "length": 70,
-        "initialBlocks": { "Final26v4": "J", "TestLoop2": "S1" },
+        "frontSensorOrientation": "south",
+        "rearSensorOrientation": "north",
+        "initialBlocks": { "Final26v4": "A", "TestLoop2": "S1" },
         "speeds": {
             "slow":   { "power": 40, "speed": 6 },
             "normal": { "power": 50, "speed": 15 },
@@ -25,7 +27,7 @@
         "name": "Bernina",
         "address": 22,
         "length": 26,
-        "initialBlocks": { "Final26v4": "A" },
+        "initialBlocks": { "Final26v4": "J" },
         "speeds": {
             "slow":   { "power": 25, "speed": 12 },
             "normal": { "power": 40, "speed": 20 },
