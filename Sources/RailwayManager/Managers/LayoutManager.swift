@@ -219,8 +219,16 @@ actor LayoutManager {
         guard let trainBlock = await trainBlock(train) else {
             throw TrainError.invalidRoute("Route \(route.id): position of train \(train.id) not known; place it with tb")
         }
-        guard trainBlock == route.startBlock else {
-            throw TrainError.invalidRoute("Route \(route.id) starts from \(route.startBlock) but train \(train.id) is in \(trainBlock)")
+        
+        // A train that stopped in an alternative to the start block (a previous route's end block was taken)
+        // runs the route from where it is, so the route is validated and run with that block as its start
+        var route = route
+        if trainBlock != route.startBlock {
+            guard layout.endBlocks(for: route.startBlock).contains(trainBlock) else {
+                throw TrainError.invalidRoute("Route \(route.id) starts from \(route.startBlock) but train \(train.id) is in \(trainBlock)")
+            }
+            log.info("Route \(route.id) starts from \(route.startBlock): train \(train.id) is in the alternative block \(trainBlock), so starting from there")
+            route = Route(id: route.id, startBlock: trainBlock, segments: route.segments, initialDCCDirection: route.initialDCCDirection)
         }
         let startBlock = route.startBlock
         
