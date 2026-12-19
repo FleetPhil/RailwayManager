@@ -221,7 +221,7 @@ struct RailwayManager: ParsableCommand {
             // Start task to process test commands if on macOS
             while GlobalOptions.consoleTestCommands {
                 if let input = readLine() {
-                    try await processConsoleCommand(input, layoutManager)
+                    try await processConsoleCommand(input, layoutManager, routineBook: routineBook)
                 }
             }
         } catch let error as TrainError {
@@ -372,7 +372,7 @@ struct RailwayManager: ParsableCommand {
         }
     }
     
-    static func processConsoleCommand(_ input: String, _ layoutManager: LayoutManager) async throws {
+    static func processConsoleCommand(_ input: String, _ layoutManager: LayoutManager, routineBook: RoutineBook) async throws {
         
         if input.starts(with: "sn") {            // Sensor north, followed by south
             if let sensorID = Int(input.dropFirst(2)) {
@@ -414,6 +414,29 @@ struct RailwayManager: ParsableCommand {
                 try await layoutManager.placeTrain(train, in: layoutManager.layout.block(args[1].uppercased()))
             } catch {
                 log.error("Can't place train \(trainID): \(error)")
+            }
+        }
+
+        if input.starts(with: "ro") {            // Run routine: ro <routine> [train]
+            let args = input.dropFirst(2).split(separator: " ").map(String.init)
+            let available = routineBook.routines
+            
+            // Train id is optional and defaults to 1
+            guard args.count == 1 || args.count == 2,
+                  let routine = available[args[0]],
+                  let trainID = args.count == 2 ? Int(args[1]) : 1,
+                  let train = layoutManager.trains.train(id: trainID) else {
+                log.error("Usage: ro <routine> [train] (known routine and train; routines: \(available.keys.sorted().joined(separator: ", ")))")
+                return
+            }
+            
+            // Run it in its own task, as at startup, so the console keeps running
+            Task {
+                do {
+                    try await routine.run(train: train, layoutManager: layoutManager)
+                } catch {
+                    log.error("Routine \(routine.name) for train \(train.id) aborted: \(error)")
+                }
             }
         }
 
