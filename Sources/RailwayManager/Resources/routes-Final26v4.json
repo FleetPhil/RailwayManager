@@ -26,9 +26,9 @@
             "id": 2,
             "startBlock": "J",
             "segments": [
-                { "toBlock": "C", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "C", "direction": "forward" },
                 { "toBlock": "A", "direction": "forward" },
-                { "toBlock": "G", "direction": "forward", "waitTime": "station" },
+                { "toBlock": "G", "direction": "forward" },
                 { "toBlock": "A", "direction": "forward", "waitTime": "station" }
             ]
         },
@@ -38,7 +38,7 @@
             "segments": [
                 { "toBlock": "C", "direction": "reverse" },
                 { "toBlock": "E", "direction": "reverse" },
-                { "toBlock": "C", "direction": "reverse", "waitTime": "station" },
+                { "toBlock": "C", "direction": "reverse" },
                 { "toBlock": "J", "direction": "reverse", "waitTime": "station" }
 
             ]
