@@ -26,7 +26,7 @@ enum LayoutEventType {
     case route
 }
 
-enum SensorEventOrientation: CustomStringConvertible {
+enum SensorEventOrientation: String, Codable, CustomStringConvertible {
     case north
     case south
     

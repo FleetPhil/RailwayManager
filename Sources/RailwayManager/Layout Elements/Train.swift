@@ -63,8 +63,9 @@ struct Train: Sendable, CustomStringConvertible {
     let stopFunctions: [TrainStopFunction]
     let initialBlocks: [String: String]     // Layout name -> id of the block the train starts in
     
-    let trainFrontSensorOrientation: SensorEventOrientation = .north
-    let trainRearSensorOrientation: SensorEventOrientation = .south
+    // The sensor event each end of the loco sets when running DCC forward (magnets are fixed to the train)
+    let trainFrontSensorOrientation: SensorEventOrientation
+    let trainRearSensorOrientation: SensorEventOrientation
 
     init(trainParams: TrainParams) {
         self.id = trainParams.id
@@ -74,6 +75,8 @@ struct Train: Sendable, CustomStringConvertible {
         self.startFunctions = trainParams.startFunctions.filter(\.enabled)
         self.stopFunctions = trainParams.stopFunctions.filter(\.enabled)
         self.initialBlocks = trainParams.initialBlocks
+        self.trainFrontSensorOrientation = trainParams.frontSensorOrientation
+        self.trainRearSensorOrientation = trainParams.rearSensorOrientation
         
         self.hardware = CBUSHardwareTrain(id: trainParams.id, address: trainParams.address)
     }

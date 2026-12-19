@@ -93,9 +93,12 @@ struct TrainParams: Codable, Identifiable, Equatable, Sendable {
     var startFunctions: [TrainStartFunction] = []       // Run in order at the start of a route (e.g. sounds)
     var stopFunctions: [TrainStopFunction] = []         // Run in order at the end of a route (e.g. sounds)
     var initialBlocks: [String: String] = [:]           // Where the train starts: layout name -> block id
+    var frontSensorOrientation: SensorEventOrientation = .north     // Sensor event set by the front of the loco running DCC forward
+    var rearSensorOrientation: SensorEventOrientation = .south      // Sensor event set by the rear of the loco running DCC forward
 }
 
-// startFunctions, stopFunctions and initialBlocks are optional in JSON
+// startFunctions, stopFunctions, initialBlocks and the sensor orientations are optional in JSON:
+// "frontSensorOrientation": "south", "rearSensorOrientation": "north" for a train whose magnets are the other way round
 extension TrainParams {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -107,6 +110,8 @@ extension TrainParams {
         startFunctions = try container.decodeIfPresent([TrainStartFunction].self, forKey: .startFunctions) ?? []
         stopFunctions = try container.decodeIfPresent([TrainStopFunction].self, forKey: .stopFunctions) ?? []
         initialBlocks = try container.decodeIfPresent([String: String].self, forKey: .initialBlocks) ?? [:]
+        frontSensorOrientation = try container.decodeIfPresent(SensorEventOrientation.self, forKey: .frontSensorOrientation) ?? .north
+        rearSensorOrientation = try container.decodeIfPresent(SensorEventOrientation.self, forKey: .rearSensorOrientation) ?? .south
     }
 }
 
@@ -161,7 +166,7 @@ extension TrainRoster {
 // MARK: Validation
 extension TrainRoster {
     // Ids and DCC addresses must be unique; lengths and speeds positive, power 0-100,
-    // increasing from slow to fast; start function delays not negative
+    // increasing from slow to fast; front and rear sensor orientations different; start function delays not negative
     private static func validate(_ trainParams: [TrainParams]) throws {
         guard trainParams.isEmpty == false else {
             throw TrainError.trainRosterError("No trains defined")
@@ -188,6 +193,9 @@ extension TrainRoster {
             guard train.speeds.slow.power <= train.speeds.normal.power,
                   train.speeds.normal.power <= train.speeds.fast.power else {
                 throw TrainError.trainRosterError("\(name): power must not decrease from slow to normal to fast")
+            }
+            guard train.frontSensorOrientation != train.rearSensorOrientation else {
+                throw TrainError.trainRosterError("\(name): front and rear sensor orientations must differ")
             }
             guard train.startFunctions.allSatisfy({ $0.delay >= 0 }) else {
                 throw TrainError.trainRosterError("\(name): start function delays must not be negative")
