@@ -32,8 +32,7 @@ let package = Package(
             "SunCalc",
             .product(name: "MQTTNIO", package: "mqtt-nio"),
             "SwiftSerial",
-        ],
-        resources: [.process("Resources")]
+        ]
             ),
     ],
     

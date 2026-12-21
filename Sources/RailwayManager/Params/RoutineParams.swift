@@ -55,29 +55,18 @@ struct RoutineBook: Sendable {
 
 // MARK: Loading
 extension RoutineBook {
-    // The file for a layout, e.g. routes-window.json, named after the -layout value
-    private static func resourceName(_ layoutName: String) -> String {
-        "routes-\(layoutName)"
-    }
-
-    // Used when no path is given, if it exists
+    // Used when no path is given: routes-<layout>.json in the project folder, e.g. routes-window.json,
+    // named after the -layout value
     static func defaultFileURL(layoutName: String) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".railwaymanager/\(resourceName(layoutName)).json")
+        ConfigFiles.url("routes-\(layoutName).json")
     }
 
-    // Load the routines from the JSON file at path (~ allowed) if given, otherwise from the layout's default
-    // file if it exists, otherwise from the layout's file built into the app. A layout with none has no routines
+    // Load the routines from the JSON file at path (~ allowed) if given, otherwise from the layout's file in
+    // the project folder if it exists. A layout with no file has no routines; a file given must exist
     static func load(path: String?, layoutName: String, layout: Layout) throws -> RoutineBook {
-        let defaultURL = defaultFileURL(layoutName: layoutName)
-        let url: URL
-        if let path {
-            url = URL(filePath: NSString(string: path).expandingTildeInPath)
-        } else if FileManager.default.fileExists(atPath: defaultURL.path) {
-            url = defaultURL
-        } else if let bundledURL = Bundle.module.url(forResource: resourceName(layoutName), withExtension: "json") {
-            url = bundledURL
-        } else {
-            log.info("No routes file for layout \(layoutName): no routines")
+        let url = path.map(ConfigFiles.url(path:)) ?? defaultFileURL(layoutName: layoutName)
+        if path == nil && FileManager.default.fileExists(atPath: url.path) == false {
+            log.info("No routes file \(url.path) for layout \(layoutName): no routines")
             return RoutineBook()
         }
 

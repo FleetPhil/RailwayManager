@@ -78,11 +78,11 @@ struct RailwayManager: ParsableCommand {
     var layoutName: LayoutName = .finalv4
     
     @Option(name: .customLong("trains", withSingleDash: true),
-            help: "Trains JSON file (default \(TrainRoster.defaultFileURL.path) if it exists, otherwise the built-in trains)")
+            help: "Trains JSON file (default \(TrainRoster.defaultFileURL.path))")
     var trainsPath: String?
     
     @Option(name: .customLong("routes", withSingleDash: true),
-            help: "Routes and routines JSON file (default ~/.railwaymanager/routes-<layout>.json if it exists, otherwise the layout's built-in file)")
+            help: "Routes and routines JSON file (default routes-<layout>.json in \(ConfigFiles.directory.path), if it exists)")
     var routesPath: String?
     
     @Option(name: .customLong("routine", withSingleDash: true),

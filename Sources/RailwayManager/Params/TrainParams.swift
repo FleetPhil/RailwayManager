@@ -132,23 +132,16 @@ struct TrainRoster: Sendable {
 
 // MARK: Loading
 extension TrainRoster {
-    // Used when no path is given, if it exists
+    // Used when no path is given: trains.json in the project folder
     static var defaultFileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".railwaymanager/trains.json")
+        ConfigFiles.url("trains.json")
     }
     
-    // Load the roster from the JSON file at path (~ allowed) if given, otherwise from the default
-    // file if it exists, otherwise from the trains.json resource built into the app
+    // Load the roster from the JSON file at path (~ allowed) if given, otherwise from trains.json in the project folder
     static func load(path: String?) throws -> TrainRoster {
-        let url: URL
-        if let path {
-            url = URL(filePath: NSString(string: path).expandingTildeInPath)
-        } else if FileManager.default.fileExists(atPath: defaultFileURL.path) {
-            url = defaultFileURL
-        } else if let bundledURL = Bundle.module.url(forResource: "trains", withExtension: "json") {
-            url = bundledURL
-        } else {
-            throw TrainError.trainRosterError("No trains file at \(defaultFileURL.path) and no built-in trains.json")
+        let url = path.map(ConfigFiles.url(path:)) ?? defaultFileURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw TrainError.trainRosterError("No trains file at \(url.path)")
         }
         
         let trainParams: [TrainParams]
