@@ -39,8 +39,8 @@ class Final26v4: Layout, @unchecked Sendable {
             Point(id: 6, address: 51, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight, reversedConnection: true),
             Point(id: 7, address: 56, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
             Point(id: 8, address: 71, addressType: .CBUSAddress, orientation: .left, defaultPosition: .splitStraight),
-            Point(id: 9, address: 0, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
-            Point(id: 10, address: 0, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
+            Point(id: 9, address: 54, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight, reversedConnection: true),
+            Point(id: 10, address: 61, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
             Point(id: 11, address: 50, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight),
             Point(id: 12, address: 57, addressType: .DCCAddress, orientation: .left, defaultPosition: .splitStraight),
             Point(id: 13, address: 53, addressType: .DCCAddress, orientation: .right, defaultPosition: .splitStraight, reversedConnection: true),
@@ -251,9 +251,9 @@ class Final26v4: Layout, @unchecked Sendable {
             Station(name: "Zürich HB", platforms: [1: block("A"), 2: block("E")]),
             Station(name: "Hardbrücke", platforms: [1: block("K"), 2: block("N")]),
             Station(name: "Geneva", platforms: [1: block("C"), 2: block("G")]),
-            Station(name: "Bern", platforms: [1: block("J")]),
+            Station(name: "Bern", platforms: [1: block("Q")]),
             Station(name: "Zermatt", platforms: [1: block("M")]),
-            Station(name: "St. Moritz", platforms: [1: block("Q")]),
+            Station(name: "St. Moritz", platforms: [1: block("J")]),
         ]
 
         buildLayout()

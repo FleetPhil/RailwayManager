@@ -6,7 +6,7 @@
         "length": 70,
         "frontSensorOrientation": "south",
         "rearSensorOrientation": "north",
-        "initialBlocks": { "Final26v4": "A", "TestLoop2": "S1" },
+        "initialBlocks": { "Final26v4": "J" },
         "speeds": {
             "slow":   { "power": 40, "speed": 6 },
             "normal": { "power": 50, "speed": 15 },
@@ -14,12 +14,12 @@
         },
         "startFunctions": [
             { "function": 8,  "delay": 8,  "description": "Platform announcement",      "enabled": false },
-            { "function": 2,  "delay": 2,  "description": "Horn up/down",               "enabled": false },
+            { "function": 2,  "delay": 2,  "description": "Horn up/down",               "enabled": true },
             { "function": 3,  "delay": 2,  "description": "Horn single",                "enabled": false },
             { "function": 7,  "delay": 5,  "description": "Running noise",              "enabled": false },
             { "function": 5,  "delay": 2,  "description": "Whistle",                    "enabled": false },
             { "function": 14, "delay": 5,  "description": "Long platform announcement", "enabled": false },
-            { "function": 15, "delay": 10, "description": "Long platform announcement", "enabled": true }
+            { "function": 15, "delay": 20, "description": "Long platform announcement", "enabled": false }
         ]
     },
     {
@@ -27,7 +27,9 @@
         "name": "Bernina",
         "address": 22,
         "length": 26,
-        "initialBlocks": { "Final26v4": "J" },
+        "initialBlocks": { "Final26v4": "E" },
+        "frontSensorOrientation": "south",
+        "rearSensorOrientation": "north",
         "speeds": {
             "slow":   { "power": 25, "speed": 12 },
             "normal": { "power": 40, "speed": 20 },

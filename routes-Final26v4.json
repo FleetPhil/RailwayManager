@@ -18,8 +18,11 @@
             "id": 6,
             "startBlock": "E",
             "segments": [
-                { "toBlock": "G", "direction": "forward", "waitTime": "station" },
-                { "toBlock": "E", "direction": "forward" },
+                { "toBlock": "G", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "N", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "K", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "G", "direction": "forward", "waitTime": "halt" },
+                { "toBlock": "E", "direction": "forward", "waitTime": "station" },
             ]
         },
         {
@@ -29,6 +32,8 @@
                 { "toBlock": "C", "direction": "forward" },
                 { "toBlock": "A", "direction": "forward" },
                 { "toBlock": "G", "direction": "forward" },
+                { "toBlock": "A", "direction": "forward" },
+                { "toBlock": "C", "direction": "forward" },
                 { "toBlock": "A", "direction": "forward", "waitTime": "station" }
             ]
         },
@@ -38,6 +43,8 @@
             "segments": [
                 { "toBlock": "C", "direction": "reverse" },
                 { "toBlock": "E", "direction": "reverse" },
+                { "toBlock": "C", "direction": "reverse" },
+                { "toBlock": "A", "direction": "reverse" },
                 { "toBlock": "C", "direction": "reverse" },
                 { "toBlock": "J", "direction": "reverse", "waitTime": "station" }
 
@@ -75,13 +82,39 @@
                 { "toBlock": "E", "direction": "forward", "waitTime": "halt" },
                 { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
             ]
+        },
+        {
+            "id": 7,
+            "startBlock": "J",
+            "segments": [
+                { "toBlock": "H", "direction": "forward" },
+                { "toBlock": "K", "direction": "forward" },
+                { "toBlock": "L", "direction": "forward" },
+                { "toBlock": "M", "direction": "forward" },
+                { "toBlock": "P", "direction": "forward" },
+                { "toBlock": "N", "direction": "forward" },
+                { "toBlock": "L", "direction": "forward" },
+                { "toBlock": "Q", "direction": "forward" },
+                { "toBlock": "P", "direction": "forward" },
+                { "toBlock": "K", "direction": "forward" },
+                { "toBlock": "F", "direction": "forward" },
+                { "toBlock": "C", "direction": "forward" },
+                { "toBlock": "D", "direction": "forward" },
+                { "toBlock": "A", "direction": "forward" },
+                { "toBlock": "B", "direction": "forward" },
+                { "toBlock": "G", "direction": "forward" },
+                { "toBlock": "H", "direction": "forward" },
+                { "toBlock": "E", "direction": "forward", "stopAt": "entered", "waitTime": "halt" },
+                { "toBlock": "J", "direction": "reverse", "waitTime": "halt" }
+            ]
         }
     ],
     "routines": [
         { "name": "outer", "routes": [1] },
-        { "name": "inner", "routes": [6] },
+        { "name": "inner", "routes": [6], "repeat": 2  },
         { "name": "r4", "routes": [4], "repeat": 1, "interval": 30 },
         { "name": "allblocks", "routes": [5] },
+        { "name": "nonStop", "routes": [7] },
         { "name": "fastJJ", "routes": [2, 3] }
     ]
 }

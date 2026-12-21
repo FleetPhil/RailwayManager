@@ -268,10 +268,10 @@ actor RouteOperator {
                     switch blockEndSignalState {
                     case (.stop, _):
                         newSpeed = .slow        // Home state stop
-                        delay = 3
+                        delay = 1
                     case (.left, _), (.right, _):
                         newSpeed = .normal      // Transitioning over points
-                        delay = 3
+                        delay = 2
                     case (_, .stop):
                         newSpeed = .normal      // Remote stop
                         delay = 0
@@ -293,7 +293,7 @@ actor RouteOperator {
                 log.verbose("\(rd): Not commanding \(newSpeed) speed: train \(train) has been stopped")
                 return
             }
-            log.info("Train speed is \(newSpeed) \(trainDirection) (was \(lastCommandedTrainSpeed))")
+            log.info("Train \(train.id) speed is \(newSpeed) \(trainDirection) (was \(lastCommandedTrainSpeed))")
             if lastCommandedTrainSpeed == .stop {
                 startStallWatch()       // Moving off: the time in the block counts from now
             }
@@ -528,7 +528,7 @@ actor RouteOperator {
         let isEndOfBlock = sensor.location.isEnd(sensorBlockDirection)
         
         let startEndText = isStartOfBlock ? "start" : isEndOfBlock ? "end" : "mid"
-        log.info("Sensor \(sensor) \(orientation) set at \(startEndText) of block \(sensor.block) for train \(train) ")
+        log.info("Sensor \(sensor) \(orientation) set at \(startEndText) of block \(sensor.block) for train \(train) (\(trainSensor)) ")
         
         switch trainSensor {
         case .front:    try await dispatchFrontSensor(sensor, isStartOfBlock: isStartOfBlock, isEndOfBlock: isEndOfBlock)
