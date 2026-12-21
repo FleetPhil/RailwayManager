@@ -175,6 +175,16 @@ struct RailwayManager: ParsableCommand {
         console.format = logFormat
         console.minLevel = minLevel
         log.addDestination(console)
+
+        // Also log every message (regardless of minLevel) to RailwayManager.log in the
+        // current folder; the file is overwritten each run.
+        let fileURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("RailwayManager.log")
+        try? FileManager.default.removeItem(at: fileURL)
+        let file = FileDestination(logFileURL: fileURL)
+        file.format = logFormat
+        file.minLevel = .verbose
+        log.addDestination(file)
     }
     
     // Main run function
