@@ -12,3 +12,6 @@ DerivedData/
 *.pem
 *.crt
 *.p12
+
+# Run log, overwritten each run
+RailwayManager.log
